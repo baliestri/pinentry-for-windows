@@ -4,11 +4,6 @@ Use the familiar **Windows Security** window to enter GnuPG passphrases on Windo
 cache uses **Windows Hello** before returning a saved passphrase. Your private keys and `gpg-agent` stay where they are;
 the WSL relay forwards only the pinentry conversation to the Windows desktop.
 
-> [!NOTE]
-> These instructions describe the current rewrite. Use a release that contains `pfw.x64.exe` / `pfw.arm64.exe` and
-> `pfw-relay-x64` / `pfw-relay-arm64`. The older v1.2.1 release does not contain this Windows/WSL package; until a new
-> release is published, [build from source](#build-from-source) to try it.
-
 ## What it looks like
 
 | Signing request from Windows                                                                                                               | Signing request from WSL2 (`archlinux`)                                                                                                           |
@@ -428,8 +423,7 @@ dotnet publish src/PinentryForWindows/PinentryForWindows.csproj -c Release -r wi
 dotnet publish src/PinentryForWindows.Relay/PinentryForWindows.Relay.csproj -c Release -r linux-x64
 ```
 
-The outputs are `pfw.exe` and `pfw-relay`. Until a release contains the assets listed at the top of this README, the
-installation scripts cannot download this rewrite. Use the published Windows `pfw.exe` with the
+The outputs are `pfw.exe` and `pfw-relay`. To use a local build, configure the published Windows `pfw.exe` with the
 [manual Windows configuration](#install-on-windows); for WSL, run the relay's `--init` and `--trust-broker` commands
 from the [CLI reference](#technical-reference), approve its public certificate with `setup-bridge.ps1`, and set the
 relay's published path as WSL's `pinentry-program`. The Windows broker still needs the one-time service registration
