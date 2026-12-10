@@ -27,15 +27,39 @@ shows the paired distribution; there is no editable username field. You never ne
 
 ## Choose where your key lives
 
-| Your GnuPG key is in | Configure this `pinentry-program`    | The prompt appears on                              |
-| :------------------- | :----------------------------------- | :------------------------------------------------- |
-| Windows              | `pfw.x64.exe` or `pfw.arm64.exe`     | Windows desktop                                    |
-| WSL2                 | `pfw-relay-x64` or `pfw-relay-arm64` | Windows desktop, labeled with the WSL distribution |
+| Your GnuPG key is in | Configure this `pinentry-program`            | The prompt appears on                              |
+| :------------------- | :------------------------------------------- | :------------------------------------------------- |
+| Windows              | `pfw.exe`, `pfw.x64.exe`, or `pfw.arm64.exe` | Windows desktop                                    |
+| WSL2                 | `pfw-relay-x64` or `pfw-relay-arm64`         | Windows desktop, labeled with the WSL distribution |
 
 For WSL2, install the Windows side first, then [pair the distribution](#add-a-wsl2-distribution). Pair each distribution
 separately; Windows and WSL private keys are never copied between them.
 
 ## Install on Windows
+
+### With Scoop
+
+Install from the [`baliestri/scoop-bucket`](https://github.com/baliestri/scoop-bucket) bucket (no elevation required):
+
+```powershell
+scoop bucket add baliestri https://github.com/baliestri/scoop-bucket
+scoop install baliestri/pinentry-for-windows
+```
+
+Scoop installs `pfw.exe` for your architecture (`x64` or `arm64`) and adds a `pfw` shim to `PATH`. It does **not**
+modify `gpg-agent.conf` automatically. To configure Windows GnuPG interactively (backing up `gpg-agent.conf`, asking
+before replacing an existing `pinentry-program`, and restarting `gpg-agent`), run the bundled helper script, then
+verify prerequisites:
+
+```powershell
+& "$(scoop prefix pinentry-for-windows)\configure-gpg.ps1"
+pfw --check
+```
+
+Pass `-PrintOnly` to `configure-gpg.ps1` to print the exact `pinentry-program` line without modifying any file, or
+`-NoRestartAgent` to skip restarting `gpg-agent`. Update later with `scoop update pinentry-for-windows`.
+
+### With the setup script
 
 Run from any directory in PowerShell 7:
 
@@ -77,6 +101,11 @@ pinentry-program C:/path/to/pfw.x64.exe
 
 </details>
 
+### Other package managers
+
+Distribution via **WinGet** and **Chocolatey** is under consideration, but because of how those package managers handle
+installation and per-user configuration, it remains undecided. For now, use Scoop or the setup script above.
+
 ## Add a WSL2 distribution
 
 Do this only if your **private key lives in WSL2**. The Windows executable and the Linux relay must trust each other's
@@ -89,8 +118,8 @@ public certificates; the relay never receives the broker's private key.
    ```
 
    The script finds the executable for your architecture in GnuPG's `bindir`, decoding paths such as `C%3a\Users\...`.
-   If you installed elsewhere, invoke the fetched script as a scriptblock with
-   `-ExecutablePath 'C:\path\to\pfw.x64.exe'`.
+   If you installed via Scoop or elsewhere, invoke the fetched script as a scriptblock with `-ExecutablePath` (for
+   Scoop, `-ExecutablePath "$(scoop prefix pinentry-for-windows)\pfw.exe"`).
    The script prints the location of public `broker.cer`, a command to start the broker **now**, and a one-time
    `reg add`
    command. Run **only that printed registration command** in an elevated Command Prompt. The setup script does not
@@ -225,17 +254,24 @@ events never include passphrases, key descriptions, grips, or certificates.
 
 ## Uninstall
 
-On Windows, pass `-Uninstall` to the streamed setup script:
+If you installed with Scoop, remove or restore your `gpg-agent.conf` entry (and optionally clear the persistent cache
+and broker material) before uninstalling the package:
+
+```powershell
+& "$(scoop prefix pinentry-for-windows)\unconfigure-gpg.ps1"
+scoop uninstall pinentry-for-windows
+```
+
+If you installed with the setup script, pass `-Uninstall` to the streamed script:
 
 ```powershell
 & ([scriptblock]::Create((irm 'https://exec.baliestri.dev/pfw-setup.ps1'))) -Uninstall
 ```
 
-It removes only its own GnuPG setting, clears the persistent cache and associated broker material, and removes its own
-HKCU startup entry before deleting the binary.
-Use `-DataDirectory` or `-BrokerDirectory` if you changed their defaults. It does **not** remove the HKLM Hyper-V
-service
-registration or stop a broker already running; remove the registration with elevation when no installation uses it.
+The setup script removes only its own GnuPG setting, clears the persistent cache and associated broker material, and
+removes its own HKCU startup entry before deleting the binary. Use `-DataDirectory` or `-BrokerDirectory` if you changed
+their defaults. Neither uninstall path removes the HKLM Hyper-V service registration or stops a broker already running;
+remove the registration with elevation when no installation uses it.
 
 For WSL, first remove the agent setting and relay executable while preserving the public `client.cer`:
 
