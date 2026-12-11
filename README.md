@@ -79,7 +79,7 @@ the installed pinentry itself runs normally as your Windows user.
 To check prerequisites without opening a prompt or creating a Windows Hello credential, run the installed binary:
 
 ```powershell
-& 'C:\path\to\pfw.x64.exe' --check
+& 'C:\path\to\pfw.x64.exe' doctor
 ```
 
 Use the actual installed path and architecture. Once configured, signing with an existing Windows GnuPG key brings up
@@ -235,7 +235,7 @@ pinentry window at all.
 To remove the optional persistent cache credential and all its entries, run:
 
 ```powershell
-& 'C:\path\to\pfw.x64.exe' --clear-cache
+& 'C:\path\to\pfw.x64.exe' cache clear
 ```
 
 ## Troubleshooting
@@ -311,49 +311,38 @@ The relay writes only Assuan to stdout; redacted errors and opt-in diagnostics g
 
 The Windows binary accepts these commands (paths are local to Windows):
 
-| Invocation                                                              | Purpose                                                                                              |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `pfw.exe`                                                               | Serve one local Assuan pinentry session on stdin/stdout.                                             |
-| `pfw.exe --help` or `-h`                                                | Show command usage.                                                                                  |
-| `pfw.exe --version`                                                     | Print `pfw` and the four-part version, the same one `GETINFO version` reports.                       |
-| `pfw.exe --check`                                                       | Report local prerequisites and GnuPG configuration without enrolling a Hello credential.             |
-| `pfw.exe --clear-cache`                                                 | Remove the persistent cache credential and all entries from the current data directory.              |
-| `pfw.exe --clear-cache <40-hex-keygrip>`                                | Remove only the Windows-origin entry for a software key; `n/`, `s/`, and `u/` prefixes are accepted. |
-| `pfw.exe --clear-cache <data-directory>`                                | Clear a cache in an explicit data directory.                                                         |
-| `pfw.exe --init-broker <broker-directory>`                              | Create or load the Windows broker identity and print its public certificate path.                    |
-| `pfw.exe --approve-client <broker-directory> <client.cer> wsl:<distro>` | Pair a public WSL client certificate with a distribution label.                                      |
-| `pfw.exe --approve-agent <broker-directory> <client.cer>`               | Allow an already-paired WSL client to reach Windows `S.gpg-agent.extra`.                             |
-| `pfw.exe --revoke-agent <broker-directory> <client.cer>`                | Revoke `gpg-agent-extra` access while keeping pinentry pairing intact.                               |
-| `pfw.exe --replace-client <broker-directory> <client.cer> wsl:<distro>` | Pair a renewed client certificate and drop the previous pairing (and any agent approval).            |
-| `pfw.exe --revoke-client <broker-directory> <client.cer>`               | Revoke the matching client certificate (both pinentry and `gpg-agent-extra`).                        |
-| `pfw.exe --renew-broker <broker-directory>`                             | Replace the broker certificate while keeping paired clients; relays must pin the new one.            |
-| `pfw.exe --reset-broker <broker-directory>`                             | Remove local broker identity and paired clients.                                                     |
-| `pfw.exe --vm-id <distribution>`                                        | Report the running WSL VM ID, or `not running`.                                                      |
-| `pfw.exe --broker [<broker-directory>]`                                 | Run the Windows broker in the foreground (add `--enable-gpg-agent` for agent bridge).                |
-| `pfw.exe --broker-start [<broker-directory>] [--enable-gpg-agent]`      | Start the Windows broker in the background (no console window).                                      |
-| `pfw.exe --broker-stop [<broker-directory>]`                            | Stop the background Windows broker.                                                                  |
-| `pfw.exe --broker-status [<broker-directory>]`                          | Report whether the background Windows broker is running (exit `0` running, `1` stopped).             |
-| `pfw.exe --broker-autostart-enable [<dir>] [--enable-gpg-agent]`        | Configure HKCU sign-in autostart for the background Windows broker.                                  |
-| `pfw.exe --broker-autostart-disable`                                    | Remove HKCU sign-in autostart for the Windows broker.                                                |
+| Invocation                                                            | Purpose                                                                                              |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pfw.exe`                                                             | Serve one local Assuan pinentry session on stdin/stdout.                                             |
+| `pfw.exe --help` or `-h`                                              | Show product title (`Pinentry for Windows`), version, license, and command usage.                    |
+| `pfw.exe --version`                                                   | Print `pfw` version and license (`zlib/libpng License`).                                             |
+| `pfw.exe doctor [--fix] [--yes]`                                      | Check prerequisites, GnuPG, cache, and WSL2 bridge (optionally fix issues).                          |
+| `pfw.exe configure [--gpg \| --bridge \| --undo] [...]`               | Guided setup or teardown for Windows GnuPG and optional WSL2 bridge (`--print-only` supported).      |
+| `pfw.exe cache clear [<key\|dir>]`                                    | Clear persistent cache (all, local 40-hex keygrip with optional `n/`/`s/`/`u/`, or explicit dir).    |
+| `pfw.exe broker init\|renew\|reset [<broker-directory>]`              | Create, renew, or remove Windows broker identity and paired clients.                                 |
+| `pfw.exe broker run\|start [<dir>] [--enable-gpg-agent]`              | Run (foreground) or start (hidden background) the Windows broker.                                    |
+| `pfw.exe broker stop\|status [<broker-directory>]`                    | Stop or inspect the background Windows broker (`0` running, `1` stopped).                            |
+| `pfw.exe broker autostart enable\|disable [<dir>] [...]`              | Manage HKCU sign-in autostart for the background Windows broker.                                     |
+| `pfw.exe broker vm-id <distribution>`                                 | Report the running WSL VM ID, or `not running`.                                                      |
+| `pfw.exe client approve\|replace <cert> wsl:<distro> [--broker-dir]`  | Pair or replace a public WSL client certificate (replacing drops prior agent approval).              |
+| `pfw.exe client revoke <cert> [--broker-dir <dir>]`                   | Revoke the matching client certificate (both pinentry and `gpg-agent-extra`).                        |
+| `pfw.exe client approve-agent\|revoke-agent <cert> [--broker-dir]`    | Grant or revoke `S.gpg-agent.extra` access while keeping pinentry pairing intact.                    |
 
 `--ui-helper` is an internal, per-prompt process mode; it is not a user command. The Linux binary accepts:
 
-| Invocation                                                          | Purpose                                                            |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `pfw-relay`                                                         | Serve the WSL pinentry using `~/.config/PinentryForWindows/relay`. |
-| `pfw-relay --run <relay-directory>`                                 | Serve using an explicit relay identity directory.                  |
-| `pfw-relay --agent-socket [<socket-path>] [--run <relay-directory>]` | Expose Windows `S.gpg-agent.extra` in the foreground on a `0600` Unix socket. |
-| `pfw-relay --agent-start [<socket-path>] [--run <relay-directory>]`  | Start the `S.gpg-agent.extra` Unix socket relay in the background.            |
-| `pfw-relay --agent-stop [--run <relay-directory>]`                   | Stop the background agent socket relay cleanly (`SIGTERM`).                   |
-| `pfw-relay --agent-status [--run <relay-directory>]`                 | Report whether the background agent relay is running (`0` running, `1` stop). |
-| `pfw-relay --agent-service-install [<socket-path>] [--run <dir>]`    | Install (and enable when systemd is active) `pfw-agent-relay.service`.        |
-| `pfw-relay --agent-service-uninstall`                                | Disable and remove the `systemd --user` unit `pfw-agent-relay.service`.       |
-| `pfw-relay --version`                                               | Print `pfw-relay` and the four-part version.                       |
-| `pfw-relay --init <relay-directory>`                                | Create the client key and public `client.cer`.                     |
-| `pfw-relay --renew <relay-directory>`                               | Replace the client key and certificate, keeping the broker pin.    |
-| `pfw-relay --trust-broker <relay-directory> <broker.cer>`           | Pin the Windows broker's public certificate.                       |
-| `pfw-relay --trust-broker <relay-directory> <broker.cer> --replace` | Replace the pinned broker certificate after a broker renewal.      |
-| `pfw-relay --remove-identity <relay-directory>`                     | Remove the local client identity and pinned broker certificate.    |
+| Invocation                                                            | Purpose                                                                       |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `pfw-relay`                                                           | Serve the WSL pinentry using `~/.config/PinentryForWindows/relay`.            |
+| `pfw-relay --run <relay-directory>`                                   | Serve Assuan pinentry using an explicit relay identity directory.             |
+| `pfw-relay --help` or `-h`                                            | Show `Pinentry for Windows - Relay`, version, license, and command usage.     |
+| `pfw-relay --version`                                                 | Print `pfw-relay` version and license (`zlib/libpng License`).                |
+| `pfw-relay doctor [--fix] [--yes] [--dir <dir>]`                      | Check identity, permissions, certificates, GnuPG, and agent relay (`--fix`).  |
+| `pfw-relay configure [--dir <dir>] [--undo] [...]`                    | Guided setup or teardown for WSL2 pinentry and agent relay.                   |
+| `pfw-relay identity init\|renew\|remove [<relay-directory>]`          | Create, renew, or remove the Linux client key and public `client.cer`.        |
+| `pfw-relay identity trust-broker <broker.cer> [--replace] [--dir]`    | Pin or replace the Windows broker's public certificate.                       |
+| `pfw-relay agent run\|start [<socket-path>] [--dir <relay-dir>]`      | Expose Windows `S.gpg-agent.extra` on a `0600` Unix socket (fg / bg).         |
+| `pfw-relay agent stop\|status [--dir <relay-dir>]`                    | Stop (`SIGTERM`) or inspect the background agent relay (`0` run, `1` stop).   |
+| `pfw-relay agent service install\|uninstall [<socket>] [--dir <dir>]` | Install or remove the `systemd --user` unit `pfw-agent-relay.service`.        |
 
 For opt-in diagnostics, set `PFW_VERBOSE=1` **before starting** the Windows pinentry/broker or the WSL relay. Each side
 reads its own environment; setting the variable in Windows does not turn it on inside WSL. If `gpg-agent` was already
