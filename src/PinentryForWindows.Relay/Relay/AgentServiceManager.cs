@@ -44,9 +44,10 @@ internal static partial class AgentServiceManager {
     var executable = Environment.ProcessPath ??
                      throw new InvalidOperationException("Current executable path could not be determined.");
     var start = new ProcessStartInfo(executable) { UseShellExecute = false };
-    start.ArgumentList.Add("--agent-socket");
+    start.ArgumentList.Add("agent");
+    start.ArgumentList.Add("run");
     start.ArgumentList.Add(fullSocketPath);
-    start.ArgumentList.Add("--run");
+    start.ArgumentList.Add("--dir");
     start.ArgumentList.Add(fullRelayDir);
 
     using var process = Process.Start(start) ??
@@ -151,8 +152,8 @@ internal static partial class AgentServiceManager {
   }
 
   internal static string FormatSystemdUnit(string executablePath, string socketPath, string relayDirectory) {
-    var exec = $"{QuoteSystemdArg(executablePath)} --agent-socket {QuoteSystemdArg(socketPath)} " +
-               $"--run {QuoteSystemdArg(relayDirectory)}";
+    var exec = $"{QuoteSystemdArg(executablePath)} agent run {QuoteSystemdArg(socketPath)} " +
+               $"--dir {QuoteSystemdArg(relayDirectory)}";
     return string.Join('\n',
       "[Unit]",
       "Description=Pinentry for Windows WSL2 gpg-agent extra-socket relay",
@@ -213,7 +214,15 @@ internal static partial class AgentServiceManager {
     return false;
   }
 
-  private static bool TryGetRunning(string relayDirectory, out AgentPidRecord record) {
+  internal static bool SystemdUnitExists()
+    => File.Exists(SystemdUnitPath());
+
+  internal static bool HasStalePidFile(string relayDirectory) {
+    var fullDir = Path.GetFullPath(relayDirectory);
+    return File.Exists(PidPath(fullDir)) && !TryGetRunning(fullDir, out var _);
+  }
+
+  internal static bool TryGetRunning(string relayDirectory, out AgentPidRecord record) {
     var pidPath = PidPath(relayDirectory);
     if (!File.Exists(pidPath)) {
       record = default;
@@ -292,7 +301,7 @@ internal static partial class AgentServiceManager {
     File.SetUnixFileMode(pidPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
   }
 
-  private static void DeletePidFile(string relayDirectory) {
+  internal static void DeletePidFile(string relayDirectory) {
     var pidPath = PidPath(relayDirectory);
     try {
       if (File.Exists(pidPath)) {

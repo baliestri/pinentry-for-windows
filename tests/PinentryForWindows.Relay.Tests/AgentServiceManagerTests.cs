@@ -54,7 +54,7 @@ public sealed class AgentServiceManagerTests {
     var unit = AgentServiceManager.FormatSystemdUnit("/home/user/.local/bin/pfw-relay",
       "/run/user/1000/pfw/S.gpg-agent", "/home/user/.config/PinentryForWindows/relay");
     Assert.Contains(
-      "ExecStart=\"/home/user/.local/bin/pfw-relay\" --agent-socket \"/run/user/1000/pfw/S.gpg-agent\" --run \"/home/user/.config/PinentryForWindows/relay\"",
+      "ExecStart=\"/home/user/.local/bin/pfw-relay\" agent run \"/run/user/1000/pfw/S.gpg-agent\" --dir \"/home/user/.config/PinentryForWindows/relay\"",
       unit, StringComparison.Ordinal);
     Assert.Contains("Restart=on-failure", unit, StringComparison.Ordinal);
     Assert.Contains("WantedBy=default.target", unit, StringComparison.Ordinal);

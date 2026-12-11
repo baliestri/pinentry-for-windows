@@ -1,6 +1,7 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using PinentryForWindows.Relay.Cli;
 using PinentryForWindows.Relay.Diagnostics;
 using PinentryForWindows.Relay.Relay;
 using PinentryForWindows.Relay.Security;
@@ -11,6 +12,7 @@ if (!OperatingSystem.IsLinux()) {
 }
 
 using var stop = new CancellationTokenSource();
+var productVersion = typeof(RelayIdentity).Assembly.GetName().Version?.ToString() ?? "unknown";
 Console.CancelKeyPress += (_, e) =>
 {
   e.Cancel = true;
@@ -19,90 +21,40 @@ Console.CancelKeyPress += (_, e) =>
 
 try {
   VerboseLog.Write(VerboseEvent.CommandStarted);
-  switch (args) {
-    case ["--version"]:
-      Console.WriteLine($"pfw-relay {typeof(RelayIdentity).Assembly.GetName().Version?.ToString() ?? "unknown"}");
-      return 0;
-    case ["--init", var _]:
-    {
-      var identity = new RelayIdentity(args[1]);
-      identity.Create();
-      Console.WriteLine($"Relay public certificate: {identity.PublicCertificatePath}");
-      return 0;
-    }
-    case ["--renew", var _]:
-    {
-      var identity = new RelayIdentity(args[1]);
-      identity.Renew();
-      Console.WriteLine($"Relay certificate renewed: {identity.PublicCertificatePath}");
-      Console.WriteLine("Pair it on Windows with pfw.exe --replace-client before the next use.");
-      return 0;
-    }
-    case ["--trust-broker", var _, var _]:
-      new RelayIdentity(args[1]).TrustBroker(args[2]);
-      Console.WriteLine("Broker identity pinned.");
-      return 0;
-    case ["--trust-broker", var _, var _, "--replace"]:
-      new RelayIdentity(args[1]).TrustBroker(args[2], true);
-      Console.WriteLine("Broker identity replaced.");
-      return 0;
-    case ["--remove-identity", var _]:
-      new RelayIdentity(args[1]).Remove();
-      Console.WriteLine("Relay identity removed.");
-      return 0;
-    case ["--agent-socket", ..]:
-      if (TryParseAgentArgs(args[1..], out var listenSocket, out var listenRelayDir)) {
-        await AgentSocketRelay.RunAsync(new RelayIdentity(listenRelayDir), listenSocket, stop.Token)
-          .ConfigureAwait(false);
-        return 0;
-      }
+  if (args.Length == 0) {
+    await RelayRunner.RunAsync(new RelayIdentity(DefaultRelayDirectory()), stop.Token).ConfigureAwait(false);
+    return 0;
+  }
 
-      break;
-    case ["--agent-start", ..]:
-      if (TryParseAgentArgs(args[1..], out var startSocket, out var startRelayDir)) {
-        return await AgentServiceManager.StartAsync(new RelayIdentity(startRelayDir), startRelayDir, startSocket,
-          stop.Token).ConfigureAwait(false);
-      }
-
-      break;
-    case ["--agent-stop"]:
-      return await AgentServiceManager.StopAsync(DefaultRelayDirectory(), stop.Token).ConfigureAwait(false);
-    case ["--agent-stop", "--run", var stopRelayDir]:
-      return await AgentServiceManager.StopAsync(stopRelayDir, stop.Token).ConfigureAwait(false);
-    case ["--agent-status"]:
-      return AgentServiceManager.Status(DefaultRelayDirectory());
-    case ["--agent-status", "--run", var statusRelayDir]:
-      return AgentServiceManager.Status(statusRelayDir);
-    case ["--agent-service-install", ..]:
-      if (TryParseAgentArgs(args[1..], out var serviceSocket, out var serviceRelayDir)) {
-        return await AgentServiceManager.InstallSystemdServiceAsync(serviceRelayDir, serviceSocket, stop.Token)
-          .ConfigureAwait(false);
-      }
-
-      break;
-    case ["--agent-service-uninstall"]:
-      return await AgentServiceManager.UninstallSystemdServiceAsync(stop.Token).ConfigureAwait(false);
-    case ["--run", var _, "--agent-socket", var _]:
-      await AgentSocketRelay.RunAsync(new RelayIdentity(args[1]), args[3], stop.Token)
+  var commandArgs = RelayCliConsole.StripGlobalOptions(args);
+  switch (commandArgs) {
+    case ["--version" or "-V"]:
+      RelayCliConsole.WriteVersion(productVersion);
+      return 0;
+    case ["--help" or "-h"]:
+      RelayCliConsole.WriteHelp(productVersion);
+      return 0;
+    case ["help", var helpCommand] when RelayCliConsole.WriteCommandHelp(helpCommand):
+      return 0;
+    case [var subCommand, "--help" or "-h"] when RelayCliConsole.WriteCommandHelp(subCommand):
+      return 0;
+    case ["doctor", ..]:
+      return await RunDoctorAsync(commandArgs[1..], productVersion, stop.Token).ConfigureAwait(false);
+    case ["configure", ..]:
+      return await RelayConfigureCommand.RunAsync(commandArgs[1..], DefaultRelayDirectory(), stop.Token)
         .ConfigureAwait(false);
+    case ["identity", ..]:
+      return RunIdentity(commandArgs[1..]);
+    case ["agent", ..]:
+      return await RunAgentAsync(commandArgs[1..], stop.Token).ConfigureAwait(false);
+    case ["--run", var runDir]:
+      await RelayRunner.RunAsync(new RelayIdentity(runDir), stop.Token).ConfigureAwait(false);
       return 0;
+    default:
+      Console.Error.WriteLine("Unsupported relay command.");
+      RelayCliConsole.WriteHelp(productVersion, Console.Error);
+      return 2;
   }
-
-  string directory;
-
-  if (args is ["--run", var _]) {
-    directory = args[1];
-  }
-  else if (args.Length == 0) {
-    directory = DefaultRelayDirectory();
-  }
-  else {
-    Console.Error.WriteLine("Unsupported relay command.");
-    return 2;
-  }
-
-  await RelayRunner.RunAsync(new RelayIdentity(directory), stop.Token).ConfigureAwait(false);
-  return 0;
 }
 catch (OperationCanceledException) {
   return 1;
@@ -121,27 +73,128 @@ static string DefaultRelayDirectory() {
     ".config", "PinentryForWindows", "relay");
 }
 
-static bool TryParseAgentArgs(string[] tail, out string socketPath, out string relayDirectory) {
-  socketPath = AgentServiceManager.DefaultSocketPath();
+static async Task<int> RunDoctorAsync(string[] tail, string productVersion, CancellationToken ct) {
+  var fix = false;
+  var assumeYes = false;
+  var relayDir = DefaultRelayDirectory();
+  for (var i = 0; i < tail.Length; i++)
+    switch (tail[i]) {
+      case "--fix": fix = true; break;
+      case "--yes":
+      case "-y": assumeYes = true; break;
+      case "--dir" when i + 1 < tail.Length: relayDir = tail[++i]; break;
+      default:
+        Console.Error.WriteLine("Unsupported doctor option.");
+        return 2;
+    }
+
+  return await RelayDoctorCommand.RunAsync(productVersion, relayDir, fix, assumeYes, ct).ConfigureAwait(false);
+}
+
+static int RunIdentity(string[] tail) {
+  if (!TryExtractOptionalDir(tail, out var relayDir, out var positional)) {
+    Console.Error.WriteLine("Invalid identity options.");
+    return 2;
+  }
+
+  switch (positional) {
+    case ["init"]:
+    case ["init", var _]:
+    {
+      var dir = positional.Length == 2 ? positional[1] : relayDir;
+      var identity = new RelayIdentity(dir);
+      identity.Create();
+      Console.WriteLine($"Relay public certificate: {identity.PublicCertificatePath}");
+      return 0;
+    }
+    case ["renew"]:
+    case ["renew", var _]:
+    {
+      var dir = positional.Length == 2 ? positional[1] : relayDir;
+      var identity = new RelayIdentity(dir);
+      identity.Renew();
+      Console.WriteLine($"Relay certificate renewed: {identity.PublicCertificatePath}");
+      Console.WriteLine("Pair it on Windows with pfw client replace before the next use.");
+      return 0;
+    }
+    case ["trust-broker", var certPath]:
+      new RelayIdentity(relayDir).TrustBroker(certPath);
+      Console.WriteLine("Broker identity pinned.");
+      return 0;
+    case ["trust-broker", var certPath, "--replace"]:
+      new RelayIdentity(relayDir).TrustBroker(certPath, true);
+      Console.WriteLine("Broker identity replaced.");
+      return 0;
+    case ["remove"]:
+    case ["remove", var _]:
+    {
+      var dir = positional.Length == 2 ? positional[1] : relayDir;
+      new RelayIdentity(dir).Remove();
+      Console.WriteLine("Relay identity removed.");
+      return 0;
+    }
+    default:
+      Console.Error.WriteLine("Unsupported identity command.");
+      return 2;
+  }
+}
+
+static async Task<int> RunAgentAsync(string[] tail, CancellationToken ct) {
+  if (!TryExtractOptionalDir(tail, out var relayDir, out var positional)) {
+    Console.Error.WriteLine("Invalid agent options.");
+    return 2;
+  }
+
+  switch (positional) {
+    case ["run"]:
+    case ["run", var _]:
+    {
+      var socket = positional.Length == 2 ? positional[1] : AgentServiceManager.DefaultSocketPath();
+      await AgentSocketRelay.RunAsync(new RelayIdentity(relayDir), socket, ct).ConfigureAwait(false);
+      return 0;
+    }
+    case ["start"]:
+    case ["start", var _]:
+    {
+      var socket = positional.Length == 2 ? positional[1] : AgentServiceManager.DefaultSocketPath();
+      return await AgentServiceManager.StartAsync(new RelayIdentity(relayDir), relayDir, socket, ct)
+        .ConfigureAwait(false);
+    }
+    case ["stop"]:
+      return await AgentServiceManager.StopAsync(relayDir, ct).ConfigureAwait(false);
+    case ["status"]:
+      return AgentServiceManager.Status(relayDir);
+    case ["service", "install"]:
+    case ["service", "install", var _]:
+    {
+      var socket = positional.Length == 3 ? positional[2] : AgentServiceManager.DefaultSocketPath();
+      return await AgentServiceManager.InstallSystemdServiceAsync(relayDir, socket, ct).ConfigureAwait(false);
+    }
+    case ["service", "uninstall"]:
+      return await AgentServiceManager.UninstallSystemdServiceAsync(ct).ConfigureAwait(false);
+    default:
+      Console.Error.WriteLine("Unsupported agent command.");
+      return 2;
+  }
+}
+
+static bool TryExtractOptionalDir(string[] args, out string relayDirectory, out string[] positional) {
   relayDirectory = DefaultRelayDirectory();
+  var list = new List<string>(args.Length);
+  for (var i = 0; i < args.Length; i++)
+    if (string.Equals(args[i], "--dir", StringComparison.Ordinal)) {
+      if (i + 1 >= args.Length ||
+          string.IsNullOrWhiteSpace(args[i + 1])) {
+        positional = [];
+        return false;
+      }
 
-  var index = 0;
-  if (tail.Length > 0 &&
-      !tail[0].StartsWith("--", StringComparison.Ordinal)) {
-    socketPath = tail[0];
-    index = 1;
-  }
+      relayDirectory = args[++i];
+    }
+    else {
+      list.Add(args[i]);
+    }
 
-  if (index == tail.Length) {
-    return true;
-  }
-
-  if (tail.Length - index == 2 &&
-      string.Equals(tail[index], "--run", StringComparison.Ordinal) &&
-      !string.IsNullOrWhiteSpace(tail[index + 1])) {
-    relayDirectory = tail[index + 1];
-    return true;
-  }
-
-  return false;
+  positional = list.ToArray();
+  return true;
 }

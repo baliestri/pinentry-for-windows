@@ -7,11 +7,49 @@ namespace PinentryForWindows.Relay.Tests;
 
 public sealed class VersionCommandTests {
   [Fact]
-  public async Task Version_prints_only_the_relay_version_on_stdout() {
+  public async Task Version_prints_relay_version_and_license_on_stdout() {
     if (!OperatingSystem.IsLinux()) {
       return;
     }
 
+    var (exitCode, stdout, stderr) = await RunRelayAsync("--version");
+    Assert.Equal(0, exitCode);
+    Assert.Matches(
+      @"\APinentry for Windows - Relay v\d+\.\d+\.\d+ \([0-9a-f]+ (\d{4}-\d{2}-\d{2}|unknown), zlib/libpng License\)\n\z",
+      stdout);
+    Assert.Empty(stderr);
+  }
+
+  [Fact]
+  public async Task Help_shows_product_name_version_license_and_subcommands() {
+    if (!OperatingSystem.IsLinux()) {
+      return;
+    }
+
+    var (exitCode, stdout, stderr) = await RunRelayAsync("--help");
+    Assert.Equal(0, exitCode);
+    Assert.Contains("Pinentry for Windows - Relay", stdout);
+    Assert.Contains("zlib/libpng License", stdout);
+    Assert.Contains("doctor", stdout);
+    Assert.Contains("configure", stdout);
+    Assert.Contains("--no-color", stdout);
+    Assert.Empty(stderr);
+  }
+
+  [Fact]
+  public async Task No_color_flag_is_accepted_with_version() {
+    if (!OperatingSystem.IsLinux()) {
+      return;
+    }
+
+    var (exitCode, stdout, stderr) = await RunRelayAsync("--no-color", "--version");
+    Assert.Equal(0, exitCode);
+    Assert.Contains("Pinentry for Windows - Relay", stdout);
+    Assert.DoesNotContain("\x1b", stdout, StringComparison.Ordinal);
+    Assert.Empty(stderr);
+  }
+
+  private static async Task<(int ExitCode, string StdOut, string StdErr)> RunRelayAsync(params string[] args) {
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
     var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ??
                         throw new InvalidOperationException("Test build configuration could not be determined.");
@@ -22,15 +60,13 @@ public sealed class VersionCommandTests {
       RedirectStandardOutput = true,
       RedirectStandardError = true
     };
-    start.ArgumentList.Add("--version");
+    foreach (var arg in args) start.ArgumentList.Add(arg);
+
     using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start relay.");
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     var stdout = process.StandardOutput.ReadToEndAsync(deadline.Token);
     var stderr = process.StandardError.ReadToEndAsync(deadline.Token);
-    await process.WaitForExitAsync(deadline.Token);
-
-    Assert.Equal(0, process.ExitCode);
-    Assert.Matches(@"\Apfw-relay \d+\.\d+\.\d+\.\d+\n\z", await stdout);
-    Assert.Empty(await stderr);
+    await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+    return (process.ExitCode, await stdout.ConfigureAwait(false), await stderr.ConfigureAwait(false));
   }
 }
