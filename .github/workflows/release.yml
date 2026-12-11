@@ -191,6 +191,9 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    outputs:
+      win_x86_64_sha: ${{ steps.checksums.outputs.win_x86_64_sha }}
+      win_aarch64_sha: ${{ steps.checksums.outputs.win_aarch64_sha }}
     steps:
       - name: Checkout promoted release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -233,6 +236,7 @@ jobs:
           path: dist
 
       - name: Verify asset set, checksums and release notes
+        id: checksums
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
@@ -247,6 +251,10 @@ jobs:
             test -s "dist/$asset" || { echo "Missing or empty asset: $asset" >&2; exit 1; }
           done
           (cd dist && LC_ALL=C sha256sum "${expected[@]}" > SHA256SUMS.txt)
+          {
+            echo "win_x86_64_sha=$(awk '$2 == "pfw-windows-x86_64.exe" { print $1 }' dist/SHA256SUMS.txt)"
+            echo "win_aarch64_sha=$(awk '$2 == "pfw-windows-aarch64.exe" { print $1 }' dist/SHA256SUMS.txt)"
+          } >> "$GITHUB_OUTPUT"
           version_number="${VERSION#v}"
           awk -v version="$version_number" '
             index($0, "## [" version "]") == 1 { printing = 1 }
@@ -292,9 +300,59 @@ jobs:
               --verify-tag --title "$VERSION" --notes-file release-notes.md
           fi
 
+  update-scoop:
+    name: Update in-repo Scoop bucket manifest
+    needs: [prepare, promote, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+
+      - name: Update bucket/pinentry-for-windows.json and push
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          WIN_X86_64_SHA: ${{ needs.publish.outputs.win_x86_64_sha }}
+          WIN_AARCH64_SHA: ${{ needs.publish.outputs.win_aarch64_sha }}
+        run: |
+          set -euo pipefail
+          version_number="${VERSION#v}"
+          base_url="https://github.com/baliestri/pinentry-for-windows/releases/download/$VERSION"
+          jq \
+            --arg version "$version_number" \
+            --arg url64 "$base_url/pfw-windows-x86_64.exe#/pfw.exe" \
+            --arg hash64 "$WIN_X86_64_SHA" \
+            --arg urlArm "$base_url/pfw-windows-aarch64.exe#/pfw.exe" \
+            --arg hashArm "$WIN_AARCH64_SHA" \
+            '.version = $version
+             | .architecture."64bit".url = $url64
+             | .architecture."64bit".hash = $hash64
+             | .architecture.arm64.url = $urlArm
+             | .architecture.arm64.hash = $hashArm' \
+            bucket/pinentry-for-windows.json > bucket/pinentry-for-windows.json.tmp
+          mv bucket/pinentry-for-windows.json.tmp bucket/pinentry-for-windows.json
+          if git diff --quiet -- bucket/pinentry-for-windows.json; then
+            echo 'Scoop manifest is already up to date.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -- bucket/pinentry-for-windows.json
+          git commit -m "chore(scoop): update manifest for $VERSION"
+          scoop_sha="$(git rev-parse HEAD)"
+          git fetch origin +refs/heads/develop:refs/remotes/origin/develop
+          git switch -C develop origin/develop
+          git cherry-pick "$scoop_sha"
+          git push --atomic origin refs/heads/main:refs/heads/main refs/heads/develop:refs/heads/develop
+
   cleanup:
     name: Remove unchanged candidate branch
-    needs: [prepare, validate, sign, promote, publish]
+    needs: [prepare, validate, sign, promote, publish, update-scoop]
     if: ${{ always() && needs.prepare.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
