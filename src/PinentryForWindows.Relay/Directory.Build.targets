@@ -1,0 +1,26 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="GetCommitMetadataFromGit" BeforeTargets="BeforeBuild;GetAssemblyAttributes">
+    <Exec Command="git rev-parse --short HEAD &gt; gitsha.txt" ContinueOnError="true" />
+    <Exec Command="git show -s --date=short HEAD &gt; gitdate.txt" ContinueOnError="true" />
+
+    <ReadLinesFromFile File="gitsha.txt" Condition="Exists('gitsha.txt')">
+      <Output TaskParameter="Lines" PropertyName="RelayCommitSHA" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="gitdate.txt" Condition="Exists('gitdate.txt')">
+      <Output TaskParameter="Lines" PropertyName="RelayGitShowLines" />
+    </ReadLinesFromFile>
+
+    <PropertyGroup>
+      <RelayCommitSHA Condition="'$(RelayCommitSHA)' == ''">0000000</RelayCommitSHA>
+      <RelayCommitDate>$([System.Text.RegularExpressions.Regex]::Match($(RelayGitShowLines), 'Date:\s+(\d{4}-\d{2}-\d{2})').Groups[1].Value)</RelayCommitDate>
+      <RelayCommitDate Condition="'$(RelayCommitDate)' == ''">unknown</RelayCommitDate>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <AssemblyMetadata Include="CommitSha" Value="$(RelayCommitSHA)" />
+      <AssemblyMetadata Include="CommitDate" Value="$(RelayCommitDate)" />
+    </ItemGroup>
+
+    <Delete Files="gitsha.txt;gitdate.txt" />
+  </Target>
+</Project>

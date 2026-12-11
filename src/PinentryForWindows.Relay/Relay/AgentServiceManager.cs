@@ -1,0 +1,324 @@
+// Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
+// See the LICENSE file in the repository root for full license text.
+
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Text;
+using PinentryForWindows.Relay.Security;
+
+namespace PinentryForWindows.Relay.Relay;
+
+[SupportedOSPlatform("linux")]
+internal static partial class AgentServiceManager {
+  private const int SIGTERM = 15;
+  private const string SERVICE_NAME = "pfw-agent-relay.service";
+
+  public static string DefaultSocketPath(string? xdgRuntimeDir = null, uint? uid = null) {
+    var runtimeDir = xdgRuntimeDir ?? Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (!string.IsNullOrWhiteSpace(runtimeDir) &&
+        runtimeDir.StartsWith('/') &&
+        !string.Equals(runtimeDir, "/mnt", StringComparison.Ordinal) &&
+        !runtimeDir.StartsWith("/mnt/", StringComparison.Ordinal)) {
+      return Path.Combine(runtimeDir, "pfw", "S.gpg-agent");
+    }
+
+    var effectiveUid = uid ?? NativeGetUid();
+    return $"/tmp/pfw-{effectiveUid}/S.gpg-agent";
+  }
+
+  public static async Task<int> StartAsync(RelayIdentity identity, string relayDirectory, string socketPath,
+    CancellationToken ct) {
+    var fullRelayDir = Path.GetFullPath(relayDirectory);
+    var fullSocketPath = Path.GetFullPath(socketPath);
+    AgentSocketRelay.ValidateSocketPath(fullSocketPath);
+    identity.EnsureCurrent();
+
+    if (TryGetRunning(fullRelayDir, out var running)) {
+      Console.WriteLine($"Agent relay is already running (PID {running.Pid}, socket {running.SocketPath}).");
+      return 0;
+    }
+
+    var executable = Environment.ProcessPath ??
+                     throw new InvalidOperationException("Current executable path could not be determined.");
+    var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+    start.ArgumentList.Add("agent");
+    start.ArgumentList.Add("run");
+    start.ArgumentList.Add(fullSocketPath);
+    start.ArgumentList.Add("--dir");
+    start.ArgumentList.Add(fullRelayDir);
+
+    using var process = Process.Start(start) ??
+                        throw new InvalidOperationException("Agent relay process could not be started.");
+    WritePidRecord(fullRelayDir, new AgentPidRecord(process.Id, fullSocketPath));
+
+    var ready = await WaitForSocketReadyAsync(process, fullSocketPath, ct).ConfigureAwait(false);
+    if (!ready) {
+      DeletePidFile(fullRelayDir);
+      throw new InvalidOperationException(process.HasExited
+        ? $"Agent relay exited immediately with code {process.ExitCode}."
+        : "Agent relay did not start listening within the startup timeout.");
+    }
+
+    Console.WriteLine($"Agent relay started (PID {process.Id}, socket {fullSocketPath}).");
+    return 0;
+  }
+
+  public static async Task<int> StopAsync(string relayDirectory, CancellationToken ct) {
+    var fullRelayDir = Path.GetFullPath(relayDirectory);
+    if (!TryGetRunning(fullRelayDir, out var running)) {
+      DeletePidFile(fullRelayDir);
+      Console.WriteLine("Agent relay is not running.");
+      return 0;
+    }
+
+    _ = NativeKill(running.Pid, SIGTERM);
+    try {
+      using var process = Process.GetProcessById(running.Pid);
+      using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+      deadline.CancelAfter(TimeSpan.FromSeconds(3));
+      try { await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false); }
+      catch (OperationCanceledException) when (!ct.IsCancellationRequested) {
+        if (!process.HasExited) {
+          process.Kill(true);
+        }
+      }
+    }
+    catch (Exception error) when (error is ArgumentException or InvalidOperationException) { }
+
+    DeletePidFile(fullRelayDir);
+    Console.WriteLine("Agent relay stopped.");
+    return 0;
+  }
+
+  public static int Status(string relayDirectory) {
+    var fullRelayDir = Path.GetFullPath(relayDirectory);
+    if (TryGetRunning(fullRelayDir, out var running)) {
+      Console.WriteLine($"Agent relay running (PID {running.Pid}, socket {running.SocketPath}).");
+      return 0;
+    }
+
+    DeletePidFile(fullRelayDir);
+    Console.WriteLine("Agent relay is not running.");
+    return 1;
+  }
+
+  public static async Task<int> InstallSystemdServiceAsync(string relayDirectory, string socketPath,
+    CancellationToken ct) {
+    var fullRelayDir = Path.GetFullPath(relayDirectory);
+    var fullSocketPath = Path.GetFullPath(socketPath);
+    AgentSocketRelay.ValidateSocketPath(fullSocketPath);
+
+    var executable = Environment.ProcessPath ??
+                     throw new InvalidOperationException("Current executable path could not be determined.");
+    var unitPath = SystemdUnitPath();
+    var unitDirectory = Path.GetDirectoryName(unitPath) ??
+                        throw new InvalidOperationException("Could not determine systemd user unit directory.");
+    Directory.CreateDirectory(unitDirectory);
+    await File.WriteAllTextAsync(unitPath, FormatSystemdUnit(executable, fullSocketPath, fullRelayDir), Encoding.UTF8,
+      ct).ConfigureAwait(false);
+
+    if (Directory.Exists("/run/systemd/system") &&
+        await TryRunSystemctlAsync(ct, "--user", "daemon-reload").ConfigureAwait(false) &&
+        await TryRunSystemctlAsync(ct, "--user", "enable", "--now", SERVICE_NAME).ConfigureAwait(false)) {
+      Console.WriteLine($"Installed and started systemd user service: {unitPath}");
+      return 0;
+    }
+
+    Console.WriteLine($"Wrote systemd user service: {unitPath}");
+    Console.WriteLine("Enable it once systemd is active with:");
+    Console.WriteLine($"  systemctl --user daemon-reload && systemctl --user enable --now {SERVICE_NAME}");
+    return 0;
+  }
+
+  public static async Task<int> UninstallSystemdServiceAsync(CancellationToken ct) {
+    var unitPath = SystemdUnitPath();
+    if (Directory.Exists("/run/systemd/system")) {
+      _ = await TryRunSystemctlAsync(ct, "--user", "disable", "--now", SERVICE_NAME).ConfigureAwait(false);
+    }
+
+    if (File.Exists(unitPath)) {
+      File.Delete(unitPath);
+    }
+
+    if (Directory.Exists("/run/systemd/system")) {
+      _ = await TryRunSystemctlAsync(ct, "--user", "daemon-reload").ConfigureAwait(false);
+    }
+
+    Console.WriteLine("Removed systemd user service.");
+    return 0;
+  }
+
+  internal static string FormatSystemdUnit(string executablePath, string socketPath, string relayDirectory) {
+    var exec = $"{QuoteSystemdArg(executablePath)} agent run {QuoteSystemdArg(socketPath)} " +
+               $"--dir {QuoteSystemdArg(relayDirectory)}";
+    return string.Join('\n',
+      "[Unit]",
+      "Description=Pinentry for Windows WSL2 gpg-agent extra-socket relay",
+      "After=default.target",
+      string.Empty,
+      "[Service]",
+      "Type=simple",
+      $"ExecStart={exec}",
+      "Restart=on-failure",
+      "RestartSec=2",
+      string.Empty,
+      "[Install]",
+      "WantedBy=default.target",
+      string.Empty);
+  }
+
+  internal static string SerializePidRecord(AgentPidRecord record)
+    => string.Create(CultureInfo.InvariantCulture, $"{record.Pid}\n{record.SocketPath}\n");
+
+  internal static bool TryParsePidRecord(string content, out AgentPidRecord record) {
+    var lines = content.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+    if (lines.Length >= 2 &&
+        int.TryParse(lines[0], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) &&
+        pid > 0 &&
+        !string.IsNullOrWhiteSpace(lines[1])) {
+      record = new AgentPidRecord(pid, lines[1]);
+      return true;
+    }
+
+    record = default;
+    return false;
+  }
+
+  private static async Task<bool> WaitForSocketReadyAsync(Process process, string socketPath, CancellationToken ct) {
+    var deadline = DateTime.UtcNow.AddSeconds(3);
+    while (DateTime.UtcNow < deadline) {
+      ct.ThrowIfCancellationRequested();
+      if (process.HasExited) {
+        return false;
+      }
+
+      if (File.Exists(socketPath)) {
+        try {
+          using var probe = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+          using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+          connectTimeout.CancelAfter(TimeSpan.FromMilliseconds(200));
+          await probe.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), connectTimeout.Token)
+            .ConfigureAwait(false);
+          return true;
+        }
+        catch (Exception error) when (error is SocketException or OperationCanceledException &&
+                                      !ct.IsCancellationRequested) { }
+      }
+
+      await Task.Delay(TimeSpan.FromMilliseconds(50), ct).ConfigureAwait(false);
+    }
+
+    return false;
+  }
+
+  internal static bool SystemdUnitExists()
+    => File.Exists(SystemdUnitPath());
+
+  internal static bool HasStalePidFile(string relayDirectory) {
+    var fullDir = Path.GetFullPath(relayDirectory);
+    return File.Exists(PidPath(fullDir)) && !TryGetRunning(fullDir, out var _);
+  }
+
+  internal static bool TryGetRunning(string relayDirectory, out AgentPidRecord record) {
+    var pidPath = PidPath(relayDirectory);
+    if (!File.Exists(pidPath)) {
+      record = default;
+      return false;
+    }
+
+    try {
+      var text = File.ReadAllText(pidPath, Encoding.UTF8);
+      if (!TryParsePidRecord(text, out var parsed) ||
+          !IsRelayProcess(parsed.Pid)) {
+        record = default;
+        return false;
+      }
+
+      record = parsed;
+      return true;
+    }
+    catch (IOException) {
+      record = default;
+      return false;
+    }
+  }
+
+  private static bool IsRelayProcess(int pid) {
+    var cmdlinePath = $"/proc/{pid}/cmdline";
+    if (!File.Exists(cmdlinePath)) {
+      return false;
+    }
+
+    try {
+      var raw = File.ReadAllText(cmdlinePath, Encoding.UTF8);
+      return raw.Contains("pfw-relay", StringComparison.OrdinalIgnoreCase) ||
+             raw.Contains("PinentryForWindows.Relay", StringComparison.OrdinalIgnoreCase);
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+      return false;
+    }
+  }
+
+  private static async Task<bool> TryRunSystemctlAsync(CancellationToken ct, params string[] arguments) {
+    var start = new ProcessStartInfo("systemctl") {
+      UseShellExecute = false,
+      RedirectStandardOutput = true,
+      RedirectStandardError = true
+    };
+    foreach (var argument in arguments) start.ArgumentList.Add(argument);
+
+    try {
+      using var process = Process.Start(start);
+      if (process is null) {
+        return false;
+      }
+
+      using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+      deadline.CancelAfter(TimeSpan.FromSeconds(5));
+      await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+      return process.ExitCode == 0;
+    }
+    catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested) {
+      return false;
+    }
+  }
+
+  private static string QuoteSystemdArg(string value)
+    => '"' + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) +
+       '"';
+
+  private static string SystemdUnitPath()
+    => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+      ".config", "systemd", "user", SERVICE_NAME);
+
+  private static void WritePidRecord(string relayDirectory, AgentPidRecord record) {
+    Directory.CreateDirectory(relayDirectory);
+    var pidPath = PidPath(relayDirectory);
+    File.WriteAllText(pidPath, SerializePidRecord(record), Encoding.UTF8);
+    File.SetUnixFileMode(pidPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+  }
+
+  internal static void DeletePidFile(string relayDirectory) {
+    var pidPath = PidPath(relayDirectory);
+    try {
+      if (File.Exists(pidPath)) {
+        File.Delete(pidPath);
+      }
+    }
+    catch (IOException) { }
+  }
+
+  private static string PidPath(string relayDirectory)
+    => Path.Combine(relayDirectory, "agent-relay.pid");
+
+  [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
+  private static partial int NativeKill(int pid, int sig);
+
+  [LibraryImport("libc", EntryPoint = "getuid")]
+  private static partial uint NativeGetUid();
+
+  internal readonly record struct AgentPidRecord(int Pid, string SocketPath);
+}

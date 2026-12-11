@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "AssuanLibrary": {
+        "type": "Direct",
+        "requested": "[2.1.0, )",
+        "resolved": "2.1.0",
+        "contentHash": "GOsLJHMsQ1K1HSZLjEX6QQETiVb6FYZvFJJrJziJjXwb9FBAduoSBwfccmRXMz0400jq4JBtWS//pVZiCY6mZg=="
+      },
+      "Meziantou.Analyzer": {
+        "type": "Direct",
+        "requested": "[3.0.353, )",
+        "resolved": "3.0.353",
+        "contentHash": "u483r2VxXoBb2ptZNxJpfvDIjbOaHLiY5TbzDt9CgSrE5PStfpeNkaECm2jfl8BY2TpQhTnjr7ro1sZ354gbNQ=="
+      }
+    }
+  }
+}

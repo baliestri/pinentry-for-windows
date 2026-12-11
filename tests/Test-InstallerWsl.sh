@@ -26,22 +26,34 @@ chmod 755 "${root}/fake-bin/gpgconf"
 
 cat > "${root}/relay-stub" <<'EOF'
 #!/usr/bin/env bash
-case "$1" in
-  --init)
-    printf 'disposable private key\n' > "$2/client.pfx"
-    printf 'disposable public certificate\n' > "$2/client.cer" ;;
-  --renew)
-    printf '%s %s\n' "$1" "$2" >> "${PFW_TEST_ROOT}/calls"
-    printf 'renewed private key\n' > "$2/client.pfx"
-    printf 'renewed public certificate\n' > "$2/client.cer" ;;
-  --trust-broker)
-    if [[ -f "$2/broker.cer" && "${4:-}" != '--replace' ]] && ! cmp -s -- "$3" "$2/broker.cer"; then
+if [[ "$1" != 'identity' ]]; then exit 2; fi
+case "$2" in
+  init)
+    printf 'disposable private key\n' > "$3/client.pfx"
+    printf 'disposable public certificate\n' > "$3/client.cer" ;;
+  renew)
+    printf 'identity renew %s\n' "$3" >> "${PFW_TEST_ROOT}/calls"
+    printf 'renewed private key\n' > "$3/client.pfx"
+    printf 'renewed public certificate\n' > "$3/client.cer" ;;
+  trust-broker)
+    cert="$3"
+    shift 3
+    replace=false
+    dir=''
+    while (($#)); do
+      case "$1" in
+        --replace) replace=true; shift ;;
+        --dir) dir="$2"; shift 2 ;;
+        *) exit 2 ;;
+      esac
+    done
+    if [[ -f "$dir/broker.cer" ]] && ! "$replace" && ! cmp -s -- "$cert" "$dir/broker.cer"; then
       exit 3
     fi
-    cp -- "$3" "$2/broker.cer" ;;
-  --remove-identity)
-    printf '%s %s\n' "$1" "$2" >> "${PFW_TEST_ROOT}/calls"
-    rm -f -- "$2/client.pfx" "$2/client.cer" "$2/broker.cer" ;;
+    cp -- "$cert" "$dir/broker.cer" ;;
+  remove)
+    printf 'identity remove %s\n' "$3" >> "${PFW_TEST_ROOT}/calls"
+    rm -f -- "$3/client.pfx" "$3/client.cer" "$3/broker.cer" ;;
   *) exit 2 ;;
 esac
 EOF
@@ -84,7 +96,7 @@ bash "${repo}/tools/setup-wsl.sh" --uninstall --revoked-on-windows > "${root}/se
 [[ ! -e "$installed" && ! -e "${config_dir}/client.pfx" &&
    ! -e "${config_dir}/client.cer" && ! -e "${config_dir}/broker.cer" ]]
 [[ -f "${config_dir}/keep.txt" ]]
-grep -Fq -- "--remove-identity ${config_dir}" "${root}/calls"
+grep -Fq -- "identity remove ${config_dir}" "${root}/calls"
 
 printf 'disposable private key\n' > "${config_dir}/client.pfx"
 printf 'disposable public certificate\n' > "${config_dir}/client.cer"
@@ -138,7 +150,7 @@ grep -Fxq 'disposable broker certificate' "${config_dir}/broker.cer"
 
 bash "${repo}/tools/setup-wsl.sh" --renew --broker-certificate "${root}/renewed-broker.cer" \
   --replace-broker > "${root}/renew-output"
-grep -Fq -- "--renew ${config_dir}" "${root}/calls"
+grep -Fq -- "identity renew ${config_dir}" "${root}/calls"
 grep -Fxq 'renewed public certificate' "${config_dir}/client.cer"
 grep -Fxq 'renewed broker certificate' "${config_dir}/broker.cer"
 grep -Fq "pinentry-program ${installed}" "${root}/gnupg/gpg-agent.conf"

@@ -66,8 +66,12 @@ internal sealed class BrokerIdentity(string directory) {
   }
 
   /// <summary>Paired origins with the expiry of their pinned client certificate.</summary>
-  public IReadOnlyList<(string Origin, DateTime Expiry)> ClientCertificateExpiries() {
-    var result = new List<(string Origin, DateTime Expiry)>();
+  public IReadOnlyList<(string Origin, DateTime Expiry)> ClientCertificateExpiries()
+    => ClientPairings().Select(static pairing => (pairing.Origin, pairing.Expiry)).ToArray();
+
+  /// <summary>Paired origins with expiry and whether <c>gpg-agent-extra</c> forwarding is approved.</summary>
+  public IReadOnlyList<(string Origin, DateTime Expiry, bool AgentApproved)> ClientPairings() {
+    var result = new List<(string Origin, DateTime Expiry, bool AgentApproved)>();
     if (!Directory.Exists(ClientsPath)) {
       return result;
     }
@@ -75,7 +79,9 @@ internal sealed class BrokerIdentity(string directory) {
     foreach (var originPath in Directory.EnumerateFiles(ClientsPath, "*.origin")) {
       try {
         using var certificate = X509CertificateLoader.LoadCertificateFromFile(Path.ChangeExtension(originPath, ".cer"));
-        result.Add((File.ReadAllText(originPath, Encoding.UTF8), certificate.NotAfter.ToUniversalTime()));
+        var agentApproved = File.Exists(Path.ChangeExtension(originPath, ".agent-extra"));
+        result.Add((File.ReadAllText(originPath, Encoding.UTF8), certificate.NotAfter.ToUniversalTime(),
+          agentApproved));
       }
       catch (Exception error) when (error is IOException or CryptographicException) {
         /* Ignore a concurrently revoked or damaged pairing. */
@@ -104,6 +110,10 @@ internal sealed class BrokerIdentity(string directory) {
 
       File.Delete(originPath);
       File.Delete(Path.ChangeExtension(originPath, ".cer"));
+      var agentPath = Path.ChangeExtension(originPath, ".agent-extra");
+      if (File.Exists(agentPath)) {
+        File.Delete(agentPath);
+      }
     }
   }
 
@@ -175,10 +185,49 @@ internal sealed class BrokerIdentity(string directory) {
     }
   }
 
+  public void ApproveAgentClient(string certificatePath) {
+    using var certificate = X509CertificateLoader.LoadCertificateFromFile(certificatePath);
+    CheckValidity(certificate);
+    var fingerprint = Fingerprint(certificate);
+    var publicPath = Path.Combine(ClientsPath, fingerprint + ".cer");
+    var originPath = Path.Combine(ClientsPath, fingerprint + ".origin");
+
+    if (!File.Exists(publicPath) ||
+        !File.Exists(originPath) ||
+        !CryptographicOperations.FixedTimeEquals(File.ReadAllBytes(publicPath), certificate.RawData)) {
+      throw new InvalidOperationException("Client must be paired for pinentry before approving gpg-agent access.");
+    }
+
+    var agentPath = Path.Combine(ClientsPath, fingerprint + ".agent-extra");
+    File.WriteAllText(agentPath, "gpg-agent-extra\n", Encoding.UTF8);
+  }
+
+  public void RevokeAgentClient(X509Certificate2 certificate) {
+    var fingerprint = Fingerprint(certificate);
+    var agentPath = Path.Combine(ClientsPath, fingerprint + ".agent-extra");
+    if (File.Exists(agentPath)) {
+      File.Delete(agentPath);
+    }
+  }
+
+  public bool IsAgentClientApproved(X509Certificate2 certificate) {
+    if (OriginFor(certificate) is null) {
+      return false;
+    }
+
+    var fingerprint = Fingerprint(certificate);
+    return File.Exists(Path.Combine(ClientsPath, fingerprint + ".agent-extra"));
+  }
+
   public void RevokeClient(X509Certificate2 certificate) {
     var fingerprint = Fingerprint(certificate);
     var publicPath = Path.Combine(ClientsPath, fingerprint + ".cer");
     var originPath = Path.Combine(ClientsPath, fingerprint + ".origin");
+    var agentPath = Path.Combine(ClientsPath, fingerprint + ".agent-extra");
+
+    if (File.Exists(agentPath)) {
+      File.Delete(agentPath);
+    }
 
     if (File.Exists(originPath)) {
       File.Delete(originPath);
@@ -227,9 +276,14 @@ internal sealed class BrokerIdentity(string directory) {
 
         File.Delete(originPath);
         var certificatePath = Path.Combine(ClientsPath, fingerprint + ".cer");
+        var agentPath = Path.Combine(ClientsPath, fingerprint + ".agent-extra");
 
         if (File.Exists(certificatePath)) {
           File.Delete(certificatePath);
+        }
+
+        if (File.Exists(agentPath)) {
+          File.Delete(agentPath);
         }
       }
 

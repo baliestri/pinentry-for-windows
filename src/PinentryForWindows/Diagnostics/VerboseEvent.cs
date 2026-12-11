@@ -10,6 +10,8 @@ internal enum VerboseEvent {
   BrokerWaitingForVm,
   BrokerListening,
   BrokerPeerAuthenticated,
+  BrokerAgentSessionStarted,
+  BrokerAgentSessionFinished,
   PromptQueued,
   HelperStarted,
   HelperFinished,

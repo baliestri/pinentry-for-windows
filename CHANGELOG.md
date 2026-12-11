@@ -1,5 +1,53 @@
 # Pinentry For Windows Changelog
 
+## [2.2.0](https://github.com/baliestri/pinentry-for-windows/compare/v2.1.1..v2.2.0) - 2026-12-11
+
+### ⛰️  Features
+
+- *(broker)* Add background lifecycle and sign-in autostart commands - ([c6ed5e9](https://github.com/baliestri/pinentry-for-windows/commit/c6ed5e9fd926f3d46ac6369f33f49192c25542d5))
+- *(broker)* Forward S.gpg-agent.extra sessions and add CLI flags - ([872800a](https://github.com/baliestri/pinentry-for-windows/commit/872800a4d251cbf5f485c07acd52d176f78e5a0d))
+- *(broker)* Add agent approval and ALPN channel authentication - ([f971b62](https://github.com/baliestri/pinentry-for-windows/commit/f971b62ed4de2a578f86aac080e451fc7b4c05f9))
+- *(cli)* [**breaking**] Migrate pfw to subcommands and Spectre.Console UI - ([9317dde](https://github.com/baliestri/pinentry-for-windows/commit/9317ddeb119b4612dc93b13b41aeb43bf55edb0e))
+- *(relay)* [**breaking**] Migrate pfw-relay to subcommands and Spectre.Console UI - ([5bcedae](https://github.com/baliestri/pinentry-for-windows/commit/5bcedae03cb2cfc7e6d14b3a5ad2c00a0fd71f0a))
+- *(relay)* Add background lifecycle and systemd user service commands - ([e5dd36b](https://github.com/baliestri/pinentry-for-windows/commit/e5dd36b51c50e326eebf0e19b581cffebf61fe78))
+- *(relay)* Add --agent-socket Unix relay for S.gpg-agent.extra - ([521b00c](https://github.com/baliestri/pinentry-for-windows/commit/521b00cad6d268a1ec9f00e1d78565ace9220fbb))
+
+### 🐛 Bug Fixes
+
+- *(cli)* Disable ANSI output when redirected or --no-color is set - ([416312b](https://github.com/baliestri/pinentry-for-windows/commit/416312b840b91a5229ca29d47a190768e4c2f3a9))
+
+### 🚜 Refactor
+
+- *(tools)* Update setup scripts and installer tests for subcommands - ([e5edfb0](https://github.com/baliestri/pinentry-for-windows/commit/e5edfb07e727912591e3d136adbc222757224833))
+
+### 📚 Documentation
+
+- *(readme)* Document CLI-based WSL2 setup and update subcommand references - ([e8e898b](https://github.com/baliestri/pinentry-for-windows/commit/e8e898ba1b4f188c9672a6e78d64e360e1d34099))
+- *(readme)* Document Scoop installation and package manager status - ([8b501d1](https://github.com/baliestri/pinentry-for-windows/commit/8b501d12e7aa178287ba81ec738afb6f3f7dc6c7))
+- *(readme)* Remove obsolete pre-release caveats - ([aa03916](https://github.com/baliestri/pinentry-for-windows/commit/aa0391638222ed9b57cca52a8c171cae20ad477b))
+- Update README and WSL2 agent guide for subcommand CLI - ([6e99538](https://github.com/baliestri/pinentry-for-windows/commit/6e99538512891ce6d706084c8225aaaf22436382))
+- Document broker autostart and relay service commands - ([0b3f9c3](https://github.com/baliestri/pinentry-for-windows/commit/0b3f9c3be63177d6ec4f4508f2376464ee8f112b))
+- Document S.gpg-agent.extra bridge for WSL2 and Dev Containers - ([5db0e2b](https://github.com/baliestri/pinentry-for-windows/commit/5db0e2bf466d749a3bf43d351db800c40a4fbeb1))
+
+### 🎨 Styling
+
+- *(tests)* Place null-coalescing operator at end of line - ([f0e2296](https://github.com/baliestri/pinentry-for-windows/commit/f0e22964af587ed616a2e49696db3359676ddb6b))
+
+### 🧪 Testing
+
+- *(relay)* Update verbose logging test for identity subcommand - ([85ab773](https://github.com/baliestri/pinentry-for-windows/commit/85ab773460de0311df8df83df7b94d3247be6e3a))
+
+### ⚙️ Miscellaneous Tasks
+
+- *(validate)* Update release CLI assertions for subcommands and version header - ([5cd0ceb](https://github.com/baliestri/pinentry-for-windows/commit/5cd0ceb8ddfb83b14e1361aed16ff17c0cb063d1))
+
+### Build
+
+- *(deps)* Drop win-x64 RID target from Core lockfile - ([d89018a](https://github.com/baliestri/pinentry-for-windows/commit/d89018a421efb650e874c04ba22fe5a63d3df8cf))
+- *(deps)* Enable NuGet lock files and add Spectre.Console - ([d9b07a7](https://github.com/baliestri/pinentry-for-windows/commit/d9b07a75dd662b2b96f91a8235b66b11d8b47ce9))
+- *(deps)* Update AssuanLibrary, analyzer, ProtectedData, and xunit - ([41878b8](https://github.com/baliestri/pinentry-for-windows/commit/41878b89f2af616b6f1c05355fbc34e76eb716f7))
+- Embed CommitSha and CommitDate assembly metadata - ([171b8da](https://github.com/baliestri/pinentry-for-windows/commit/171b8da2a02f310810ba85c60b99dfabbdbe384d))
+
 ## [2.1.1](https://github.com/baliestri/pinentry-for-windows/compare/v2.1.0..v2.1.1) - 2026-11-26
 
 ### ⛰️  Features

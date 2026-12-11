@@ -13,8 +13,8 @@ public sealed class VerboseLoggingTests {
     }
 
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name
-                        ?? throw new InvalidOperationException("Test build configuration could not be determined.");
+    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ??
+                        throw new InvalidOperationException("Test build configuration could not be determined.");
     var executable = Path.Combine(root, "src", "PinentryForWindows.Relay", "bin", configuration,
       "net10.0", "pfw-relay");
     var unusedDirectory = Path.Combine(root, "artifacts", "tests", "relay-verbose-unused");
@@ -23,7 +23,8 @@ public sealed class VerboseLoggingTests {
       RedirectStandardOutput = true,
       RedirectStandardError = true
     };
-    start.ArgumentList.Add("--remove-identity");
+    start.ArgumentList.Add("identity");
+    start.ArgumentList.Add("remove");
     start.ArgumentList.Add(unusedDirectory);
     start.Environment["PFW_VERBOSE"] = "1";
     using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start relay.");

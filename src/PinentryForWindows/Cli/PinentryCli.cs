@@ -1,51 +1,253 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using System.Security.Cryptography.X509Certificates;
+using PinentryForWindows.Broker;
 using PinentryForWindows.Cache;
+using PinentryForWindows.Diagnostics;
+using PinentryForWindows.Ui;
 
 namespace PinentryForWindows.Cli;
 
 internal static class PinentryCli {
-  public static async Task<int> RunAsync(string[] args, CancellationToken ct) {
-    if (args is ["--check"]) {
-      return await PinentryDiagnostics.RunAsync(ct).ConfigureAwait(false);
+  public static async Task<int> RunAsync(string[] args, string productVersion, CancellationToken ct) {
+    args = CliConsole.StripGlobalOptions(args);
+    switch (args) {
+      case ["--version" or "-V"]:
+        CliConsole.WriteVersion(productVersion);
+        return 0;
+      case ["--help" or "-h"]:
+        CliConsole.WriteHelp(productVersion);
+        return 0;
+      case ["help", var helpCommand] when CliConsole.WriteCommandHelp(helpCommand):
+        return 0;
+      case [var subCommand, "--help" or "-h"] when CliConsole.WriteCommandHelp(subCommand):
+        return 0;
+      case ["doctor", ..]:
+        return await RunDoctorAsync(args[1..], productVersion, ct).ConfigureAwait(false);
+      case ["configure", ..]:
+        return await ConfigureCommand.RunAsync(args[1..], ct).ConfigureAwait(false);
+      case ["cache", "clear", ..]:
+        return await RunCacheClearAsync(args[2..], ct).ConfigureAwait(false);
+      case ["broker", ..]:
+        return await RunBrokerAsync(args[1..], productVersion, ct).ConfigureAwait(false);
+      case ["client", ..]:
+        return RunClient(args[1..]);
+      default:
+        await Console.Error.WriteLineAsync("Unsupported command.").ConfigureAwait(false);
+        CliConsole.WriteHelp(productVersion, Console.Error);
+        return 2;
+    }
+  }
+
+  private static async Task<int> RunDoctorAsync(string[] tail, string productVersion, CancellationToken ct) {
+    var fix = false;
+    var assumeYes = false;
+    foreach (var arg in tail)
+      switch (arg) {
+        case "--fix": fix = true; break;
+        case "--yes":
+        case "-y": assumeYes = true; break;
+        default:
+          await Console.Error.WriteLineAsync("Unsupported doctor option.").ConfigureAwait(false);
+          return 2;
+      }
+
+    return await PinentryDiagnostics.RunAsync(productVersion, fix, assumeYes, ct).ConfigureAwait(false);
+  }
+
+  private static async Task<int> RunCacheClearAsync(string[] tail, CancellationToken ct) {
+    if (tail.Length > 1) {
+      await Console.Error.WriteLineAsync("Too many arguments for cache clear.").ConfigureAwait(false);
+      return 2;
     }
 
-    if (args.Length is 1 or 2 &&
-        string.Equals(args[0], "--clear-cache", StringComparison.Ordinal)) {
-      var credentialRemoved = true;
-      if (args.Length == 1) {
-        credentialRemoved = await PinentryPaths.CreateCache().ClearAllAsync(ct).ConfigureAwait(false);
-      }
-      else if (TryGrip(args[1], out var grip)) {
-        await PinentryPaths.CreateCache().RemoveAsync("windows", grip, ct).ConfigureAwait(false);
-      }
-      else if (LooksLikeDirectory(args[1])) {
-        credentialRemoved = await new WindowsPrfCache(Path.Combine(Path.GetFullPath(args[1]), "cache"),
-          new NativeWebAuthnPrf()).ClearAllAsync(ct).ConfigureAwait(false);
-      }
-      else {
-        Console.WriteLine("No cache entry found for the specified key.");
+    var credentialRemoved = true;
+    if (tail.Length == 0) {
+      credentialRemoved = await PinentryPaths.CreateCache().ClearAllAsync(ct).ConfigureAwait(false);
+    }
+    else if (TryGrip(tail[0], out var grip)) {
+      await PinentryPaths.CreateCache().RemoveAsync("windows", grip, ct).ConfigureAwait(false);
+    }
+    else if (LooksLikeDirectory(tail[0])) {
+      credentialRemoved = await new WindowsPrfCache(Path.Combine(Path.GetFullPath(tail[0]), "cache"),
+        new NativeWebAuthnPrf()).ClearAllAsync(ct).ConfigureAwait(false);
+    }
+    else {
+      Console.WriteLine("No cache entry found for the specified key.");
+      return 0;
+    }
+
+    Console.WriteLine("Pinentry cache cleared (if present).");
+    if (!credentialRemoved) {
+      Console.WriteLine("The Windows Hello passkey could not be removed; if \"Pinentry for Windows\" is still " +
+                        "listed under Settings > Accounts > Passkeys, delete it there.");
+    }
+
+    return 0;
+  }
+
+  private static async Task<int> RunBrokerAsync(string[] tail, string productVersion, CancellationToken ct) {
+    switch (tail) {
+      case ["init"]:
+      case ["init", var _]:
+      {
+        var dir = tail.Length == 2 ? tail[1] : BrokerProcessManager.DefaultBrokerDirectory;
+        var identity = new BrokerIdentity(dir);
+        using var certificate = identity.GetOrCreateServerCertificate();
+        Console.WriteLine($"Broker public certificate: {identity.PublicCertificatePath}");
         return 0;
       }
+      case ["renew"]:
+      case ["renew", var _]:
+      {
+        var dir = tail.Length == 2 ? tail[1] : BrokerProcessManager.DefaultBrokerDirectory;
+        var identity = new BrokerIdentity(dir);
+        identity.RenewServerCertificate();
+        Console.WriteLine($"Broker certificate renewed: {identity.PublicCertificatePath}");
+        Console.WriteLine("Restart the broker and pin the new certificate in every paired WSL relay.");
+        return 0;
+      }
+      case ["reset"]:
+      case ["reset", var _]:
+        new BrokerIdentity(tail.Length == 2 ? tail[1] : BrokerProcessManager.DefaultBrokerDirectory).Remove();
+        Console.WriteLine("Broker pairing material removed.");
+        return 0;
+      case ["run", ..] when TryParseBrokerInvocation(tail[1..], out var runDir, out var runOptions):
+      {
+        VerboseLog.Write(VerboseEvent.BrokerStarted);
+        var host = new BrokerHost(new BrokerIdentity(runDir), new UiCoordinator(), PinentryPaths.CreateCache(),
+          productVersion, runOptions);
+        await host.RunAsync(ct).ConfigureAwait(false);
+        return 0;
+      }
+      case ["start", ..] when TryParseBrokerInvocation(tail[1..], out var startDir, out var startOptions):
+        return await BrokerProcessManager.StartAsync(startDir, startOptions, ct).ConfigureAwait(false);
+      case ["stop"]:
+        return BrokerProcessManager.Stop(BrokerProcessManager.DefaultBrokerDirectory);
+      case ["stop", var stopDir] when !stopDir.StartsWith("--", StringComparison.Ordinal):
+        return BrokerProcessManager.Stop(stopDir);
+      case ["status"]:
+        return BrokerProcessManager.Status(BrokerProcessManager.DefaultBrokerDirectory);
+      case ["status", var statusDir] when !statusDir.StartsWith("--", StringComparison.Ordinal):
+        return BrokerProcessManager.Status(statusDir);
+      case ["autostart", "enable", ..]
+        when TryParseBrokerInvocation(tail[2..], out var autoDir, out var autoOptions):
+        return BrokerProcessManager.EnableAutostart(autoDir, autoOptions);
+      case ["autostart", "disable"]:
+        return BrokerProcessManager.DisableAutostart();
+      case ["vm-id", var distribution]:
+      {
+        var vmId = await VmIdProvider.TryGetAsync(distribution, ct).ConfigureAwait(false);
+        Console.WriteLine(vmId?.ToString("D") ?? "not running");
+        return 0;
+      }
+      default:
+        await Console.Error.WriteLineAsync("Unsupported broker command.").ConfigureAwait(false);
+        return 2;
+    }
+  }
 
-      Console.WriteLine("Pinentry cache cleared (if present).");
-      if (!credentialRemoved) {
-        Console.WriteLine("The Windows Hello passkey could not be removed; if \"Pinentry for Windows\" is still " +
-                          "listed under Settings > Accounts > Passkeys, delete it there.");
+  private static int RunClient(string[] tail) {
+    if (!TryExtractOptionalBrokerDir(tail, out var brokerDir, out var positional)) {
+      Console.Error.WriteLine("Invalid client command options.");
+      return 2;
+    }
+
+    switch (positional) {
+      case ["approve", var certPath, var origin]:
+        new BrokerIdentity(brokerDir).ApproveClient(certPath, origin);
+        Console.WriteLine("Client paired.");
+        return 0;
+      case ["replace", var certPath, var origin]:
+        new BrokerIdentity(brokerDir).ReplaceClient(certPath, origin);
+        Console.WriteLine("Client pairing replaced.");
+        return 0;
+      case ["revoke", var certPath]:
+      {
+        using var certificate = X509CertificateLoader.LoadCertificateFromFile(certPath);
+        new BrokerIdentity(brokerDir).RevokeClient(certificate);
+        Console.WriteLine("Client revoked.");
+        return 0;
+      }
+      case ["approve-agent", var certPath]:
+        new BrokerIdentity(brokerDir).ApproveAgentClient(certPath);
+        Console.WriteLine("Client approved for gpg-agent-extra forwarding.");
+        return 0;
+      case ["revoke-agent", var certPath]:
+      {
+        using var certificate = X509CertificateLoader.LoadCertificateFromFile(certPath);
+        new BrokerIdentity(brokerDir).RevokeAgentClient(certificate);
+        Console.WriteLine("Client gpg-agent-extra access revoked.");
+        return 0;
+      }
+      default:
+        Console.Error.WriteLine("Unsupported client command.");
+        return 2;
+    }
+  }
+
+  private static bool TryExtractOptionalBrokerDir(string[] args, out string brokerDir, out string[] positional) {
+    brokerDir = BrokerProcessManager.DefaultBrokerDirectory;
+    var list = new List<string>(args.Length);
+    for (var i = 0; i < args.Length; i++)
+      if (string.Equals(args[i], "--broker-dir", StringComparison.Ordinal)) {
+        if (i + 1 >= args.Length ||
+            string.IsNullOrWhiteSpace(args[i + 1])) {
+          positional = [];
+          return false;
+        }
+
+        brokerDir = args[++i];
+      }
+      else {
+        list.Add(args[i]);
       }
 
-      return 0;
+    positional = list.ToArray();
+    return true;
+  }
+
+  private static bool TryParseBrokerInvocation(string[] tail, out string brokerDirectory, out BrokerOptions options) {
+    var index = 0;
+    if (tail.Length > 0 &&
+        !tail[0].StartsWith("--", StringComparison.Ordinal)) {
+      brokerDirectory = tail[0];
+      index = 1;
+    }
+    else {
+      brokerDirectory = BrokerProcessManager.DefaultBrokerDirectory;
     }
 
-    if (args is ["--help" or "-h"]) {
-      PrintUsage(Console.Out);
-      return 0;
+    var enableGpgAgent = false;
+    string? extraSocketPath = null;
+    for (var i = index; i < tail.Length; i++)
+      switch (tail[i]) {
+        case "--enable-gpg-agent":
+          enableGpgAgent = true;
+          break;
+        case "--gpg-extra-socket":
+          if (i + 1 >= tail.Length ||
+              string.IsNullOrWhiteSpace(tail[i + 1])) {
+            options = new BrokerOptions();
+            return false;
+          }
+
+          extraSocketPath = tail[++i];
+          break;
+        default:
+          options = new BrokerOptions();
+          return false;
+      }
+
+    if (extraSocketPath is not null &&
+        !enableGpgAgent) {
+      options = new BrokerOptions();
+      return false;
     }
 
-    await Console.Error.WriteLineAsync("Unsupported command.").ConfigureAwait(false);
-    PrintUsage(Console.Error);
-    return 2;
+    options = new BrokerOptions(enableGpgAgent, extraSocketPath);
+    return true;
   }
 
   private static bool TryGrip(string value, out string grip) {
@@ -67,22 +269,4 @@ internal static class PinentryCli {
        !value.StartsWith("n/", StringComparison.Ordinal) &&
        !value.StartsWith("s/", StringComparison.Ordinal) &&
        !value.StartsWith("u/", StringComparison.Ordinal);
-
-  private static void PrintUsage(TextWriter output) {
-    output.WriteLine("Usage: pfw.exe [command]");
-    output.WriteLine("  --check                 Show current pinentry diagnostics");
-    output.WriteLine("  --clear-cache           Clear the current user's persistent cache");
-    output.WriteLine("  --clear-cache <key>     Clear the local Windows software-key entry");
-    output.WriteLine("  --clear-cache <dir>     Clear a cache in a specified data directory");
-    output.WriteLine("  --init-broker <dir>     Create the broker identity");
-    output.WriteLine("  --approve-client <dir> <cert> <origin>  Pair a WSL client");
-    output.WriteLine("  --replace-client <dir> <cert> <origin>  Pair a renewed WSL client certificate");
-    output.WriteLine("  --revoke-client <dir> <cert>          Revoke a WSL client");
-    output.WriteLine("  --renew-broker <dir>    Replace the broker certificate, keeping paired clients");
-    output.WriteLine("  --reset-broker <dir>    Remove broker pairing material");
-    output.WriteLine("  --vm-id <distribution>  Find the running WSL VM");
-    output.WriteLine("  --broker <dir>          Run the interactive Windows broker");
-    output.WriteLine("  --version               Show the pinentry version");
-    output.WriteLine("  --help                  Show this help");
-  }
 }
