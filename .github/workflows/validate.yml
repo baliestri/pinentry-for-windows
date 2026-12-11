@@ -29,14 +29,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, runtime: win-x64, arch: x64 }
-          - { os: windows-11-arm, runtime: win-arm64, arch: arm64 }
+          - { os: windows-latest, runtime: win-x64, arch: x64, asset_arch: x86_64 }
+          - { os: windows-11-arm, runtime: win-arm64, arch: arm64, asset_arch: aarch64 }
     defaults:
       run:
         shell: pwsh
     env:
       RUNTIME: ${{ matrix.runtime }}
       ARCH: ${{ matrix.arch }}
+      ASSET_ARCH: ${{ matrix.asset_arch }}
     steps:
       - name: Checkout candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,7 +139,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $source = Join-Path $env:RUNNER_TEMP "publish-$env:RUNTIME/pfw.exe"
-          $destination = Join-Path $env:RUNNER_TEMP "artifacts/pfw.$env:ARCH.exe"
+          $destination = Join-Path $env:RUNNER_TEMP "artifacts/pfw-windows-$env:ASSET_ARCH.exe"
           New-Item -ItemType Directory -Path (Split-Path $destination -Parent) -Force | Out-Null
           Copy-Item -LiteralPath $source -Destination $destination
           if ((Get-Item -LiteralPath $destination).Length -le 0) { throw 'Empty Windows release asset.' }
@@ -147,8 +148,8 @@ jobs:
         if: inputs.upload_assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pinentry-windows-${{ matrix.arch }}
-          path: ${{ runner.temp }}/artifacts/pfw.${{ matrix.arch }}.exe
+          name: pinentry-windows-${{ matrix.asset_arch }}
+          path: ${{ runner.temp }}/artifacts/pfw-windows-${{ matrix.asset_arch }}.exe
           if-no-files-found: error
           compression-level: 0
 
@@ -159,14 +160,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, runtime: linux-x64, arch: x64 }
-          - { os: ubuntu-24.04-arm, runtime: linux-arm64, arch: arm64 }
+          - { os: ubuntu-24.04, runtime: linux-x64, arch: x64, asset_arch: x86_64 }
+          - { os: ubuntu-24.04-arm, runtime: linux-arm64, arch: arm64, asset_arch: aarch64 }
     defaults:
       run:
         shell: bash
     env:
       RUNTIME: ${{ matrix.runtime }}
       ARCH: ${{ matrix.arch }}
+      ASSET_ARCH: ${{ matrix.asset_arch }}
     steps:
       - name: Checkout candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -236,14 +238,14 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/artifacts"
           install -m 0755 "$RUNNER_TEMP/publish-$RUNTIME/pfw-relay" \
-            "$RUNNER_TEMP/artifacts/pfw-relay-$ARCH"
-          test -s "$RUNNER_TEMP/artifacts/pfw-relay-$ARCH"
+            "$RUNNER_TEMP/artifacts/pfw-relay-linux-$ASSET_ARCH"
+          test -s "$RUNNER_TEMP/artifacts/pfw-relay-linux-$ASSET_ARCH"
 
       - name: Upload ${{ matrix.runtime }} release binary
         if: inputs.upload_assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pinentry-relay-${{ matrix.arch }}
-          path: ${{ runner.temp }}/artifacts/pfw-relay-${{ matrix.arch }}
+          name: pinentry-relay-${{ matrix.asset_arch }}
+          path: ${{ runner.temp }}/artifacts/pfw-relay-linux-${{ matrix.asset_arch }}
           if-no-files-found: error
           compression-level: 0

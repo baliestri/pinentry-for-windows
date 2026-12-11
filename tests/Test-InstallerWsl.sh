@@ -59,8 +59,8 @@ esac
 EOF
 
 case "$(uname -m)" in
-  x86_64) asset='pfw-relay-x64' ;;
-  aarch64) asset='pfw-relay-arm64' ;;
+  x86_64) asset='pfw-relay-linux-x86_64' ;;
+  aarch64) asset='pfw-relay-linux-aarch64' ;;
   *) printf 'Unsupported test architecture.\n' >&2; exit 1 ;;
 esac
 installed="${HOME}/.local/bin/${asset}"

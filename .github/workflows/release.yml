@@ -208,28 +208,28 @@ jobs:
             exit 1
           }
 
-      - name: Download signed Windows x64 binary
+      - name: Download signed Windows x86_64 binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pinentry-windows-x64-signed
+          name: pinentry-windows-x86_64-signed
           path: dist
 
-      - name: Download signed Windows ARM64 binary
+      - name: Download signed Windows aarch64 binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pinentry-windows-arm64-signed
+          name: pinentry-windows-aarch64-signed
           path: dist
 
-      - name: Download Linux x64 relay
+      - name: Download Linux x86_64 relay
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pinentry-relay-x64
+          name: pinentry-relay-x86_64
           path: dist
 
-      - name: Download Linux ARM64 relay
+      - name: Download Linux aarch64 relay
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pinentry-relay-arm64
+          name: pinentry-relay-aarch64
           path: dist
 
       - name: Verify asset set, checksums and release notes
@@ -238,7 +238,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          expected=(pfw.x64.exe pfw.arm64.exe pfw-relay-x64 pfw-relay-arm64)
+          expected=(pfw-windows-x86_64.exe pfw-windows-aarch64.exe pfw-relay-linux-x86_64 pfw-relay-linux-aarch64)
           [[ "$(find dist -maxdepth 1 -type f | wc -l)" -eq 4 ]] || {
             echo 'Expected exactly four release binaries.' >&2
             exit 1
@@ -259,10 +259,10 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            dist/pfw.x64.exe
-            dist/pfw.arm64.exe
-            dist/pfw-relay-x64
-            dist/pfw-relay-arm64
+            dist/pfw-windows-x86_64.exe
+            dist/pfw-windows-aarch64.exe
+            dist/pfw-relay-linux-x86_64
+            dist/pfw-relay-linux-aarch64
 
       - name: Publish tag and five release files
         shell: bash
@@ -271,8 +271,8 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          files=(dist/pfw.x64.exe dist/pfw.arm64.exe
-                 dist/pfw-relay-x64 dist/pfw-relay-arm64 dist/SHA256SUMS.txt)
+          files=(dist/pfw-windows-x86_64.exe dist/pfw-windows-aarch64.exe
+                 dist/pfw-relay-linux-x86_64 dist/pfw-relay-linux-aarch64 dist/SHA256SUMS.txt)
           if gh release view "$VERSION" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-state" 2>/dev/null; then
             if [[ "$(cat "$RUNNER_TEMP/release-state")" == 'true' ]]; then
               gh release upload "$VERSION" "${files[@]}" --clobber
@@ -280,7 +280,7 @@ jobs:
                 --title "$VERSION" --notes-file release-notes.md
             else
               actual="$(gh release view "$VERSION" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
-              expected="$(printf '%s\n' pfw.x64.exe pfw.arm64.exe pfw-relay-x64 pfw-relay-arm64 SHA256SUMS.txt | LC_ALL=C sort)"
+              expected="$(printf '%s\n' pfw-windows-x86_64.exe pfw-windows-aarch64.exe pfw-relay-linux-x86_64 pfw-relay-linux-aarch64 SHA256SUMS.txt | LC_ALL=C sort)"
               [[ "$actual" == "$expected" ]] || {
                 echo 'Published release has an unexpected asset set; review it manually.' >&2
                 exit 1

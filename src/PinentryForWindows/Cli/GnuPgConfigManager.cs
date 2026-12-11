@@ -163,6 +163,8 @@ internal static class GnuPgConfigManager {
   private static bool IsPinentryForWindowsPath(string path) {
     var name = Path.GetFileName(path);
     return string.Equals(name, "pfw.exe", StringComparison.OrdinalIgnoreCase) ||
+           string.Equals(name, "pfw-windows-x86_64.exe", StringComparison.OrdinalIgnoreCase) ||
+           string.Equals(name, "pfw-windows-aarch64.exe", StringComparison.OrdinalIgnoreCase) ||
            string.Equals(name, "pfw.x64.exe", StringComparison.OrdinalIgnoreCase) ||
            string.Equals(name, "pfw.arm64.exe", StringComparison.OrdinalIgnoreCase);
   }

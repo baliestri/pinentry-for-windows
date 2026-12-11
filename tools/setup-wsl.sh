@@ -44,12 +44,12 @@ if "$uninstall" && { "$renew" || "$replace_broker"; }; then
 fi
 
 case "$(uname -m)" in
-  x86_64) arch='x64' ;;
-  aarch64) arch='arm64' ;;
+  x86_64) arch='x86_64' ;;
+  aarch64) arch='aarch64' ;;
   *) printf 'Unsupported WSL architecture.\n' >&2; exit 1 ;;
 esac
 
-asset="pfw-relay-${arch}"
+asset="pfw-relay-linux-${arch}"
 installed="${bin_dir}/${asset}"
 
 if "$uninstall"; then
