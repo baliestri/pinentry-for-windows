@@ -32,10 +32,10 @@ try {
   $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
   $asset = switch ($architecture) {
     'X64' {
-      'pfw.x64.exe'
+      'pfw-windows-x86_64.exe'
     }
     'Arm64' {
-      'pfw.arm64.exe'
+      'pfw-windows-aarch64.exe'
     }
     default {
       throw "Unexpected test architecture: $architecture"
@@ -67,7 +67,7 @@ try {
     throw "Bridge accepted a relative gpgconf path: $failure"
   }
 
-  $custom = Join-Path $root 'custom\pfw.x64.exe'
+  $custom = Join-Path $root 'custom\pfw-windows-x86_64.exe'
   $failure = $null
   try {
     & ([scriptblock]::Create($source)) -ExecutablePath $custom -Distribution archlinux `

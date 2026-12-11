@@ -47,10 +47,10 @@ try {
   }
   $assetName = switch ( $architecture.ToUpperInvariant()) {
     'AMD64' {
-      'pfw.x64.exe'
+      'pfw-windows-x86_64.exe'
     }
     'ARM64' {
-      'pfw.arm64.exe'
+      'pfw-windows-aarch64.exe'
     }
     default {
       throw "Unsupported test architecture: $architecture"

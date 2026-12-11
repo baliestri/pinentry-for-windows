@@ -52,16 +52,16 @@ if ( [string]::IsNullOrWhiteSpace($ExecutablePath)) {
   }
   $runtime = switch ( $architecture.ToUpperInvariant()) {
     'AMD64' {
-      'x64'
+      'x86_64'
     }
     'ARM64' {
-      'arm64'
+      'aarch64'
     }
     default {
       throw "Unsupported Windows architecture: $architecture"
     }
   }
-  $ExecutablePath = Join-Path $directory "pfw.$runtime.exe"
+  $ExecutablePath = Join-Path $directory "pfw-windows-$runtime.exe"
 }
 
 $ExecutablePath = [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($ExecutablePath))

@@ -191,6 +191,9 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    outputs:
+      win_x86_64_sha: ${{ steps.checksums.outputs.win_x86_64_sha }}
+      win_aarch64_sha: ${{ steps.checksums.outputs.win_aarch64_sha }}
     steps:
       - name: Checkout promoted release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -208,37 +211,38 @@ jobs:
             exit 1
           }
 
-      - name: Download signed Windows x64 binary
+      - name: Download signed Windows x86_64 binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pinentry-windows-x64-signed
+          name: pinentry-windows-x86_64-signed
           path: dist
 
-      - name: Download signed Windows ARM64 binary
+      - name: Download signed Windows aarch64 binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pinentry-windows-arm64-signed
+          name: pinentry-windows-aarch64-signed
           path: dist
 
-      - name: Download Linux x64 relay
+      - name: Download Linux x86_64 relay
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pinentry-relay-x64
+          name: pinentry-relay-x86_64
           path: dist
 
-      - name: Download Linux ARM64 relay
+      - name: Download Linux aarch64 relay
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pinentry-relay-arm64
+          name: pinentry-relay-aarch64
           path: dist
 
       - name: Verify asset set, checksums and release notes
+        id: checksums
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          expected=(pfw.x64.exe pfw.arm64.exe pfw-relay-x64 pfw-relay-arm64)
+          expected=(pfw-windows-x86_64.exe pfw-windows-aarch64.exe pfw-relay-linux-x86_64 pfw-relay-linux-aarch64)
           [[ "$(find dist -maxdepth 1 -type f | wc -l)" -eq 4 ]] || {
             echo 'Expected exactly four release binaries.' >&2
             exit 1
@@ -247,6 +251,10 @@ jobs:
             test -s "dist/$asset" || { echo "Missing or empty asset: $asset" >&2; exit 1; }
           done
           (cd dist && LC_ALL=C sha256sum "${expected[@]}" > SHA256SUMS.txt)
+          {
+            echo "win_x86_64_sha=$(awk '$2 == "pfw-windows-x86_64.exe" { print $1 }' dist/SHA256SUMS.txt)"
+            echo "win_aarch64_sha=$(awk '$2 == "pfw-windows-aarch64.exe" { print $1 }' dist/SHA256SUMS.txt)"
+          } >> "$GITHUB_OUTPUT"
           version_number="${VERSION#v}"
           awk -v version="$version_number" '
             index($0, "## [" version "]") == 1 { printing = 1 }
@@ -259,10 +267,10 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            dist/pfw.x64.exe
-            dist/pfw.arm64.exe
-            dist/pfw-relay-x64
-            dist/pfw-relay-arm64
+            dist/pfw-windows-x86_64.exe
+            dist/pfw-windows-aarch64.exe
+            dist/pfw-relay-linux-x86_64
+            dist/pfw-relay-linux-aarch64
 
       - name: Publish tag and five release files
         shell: bash
@@ -271,8 +279,8 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          files=(dist/pfw.x64.exe dist/pfw.arm64.exe
-                 dist/pfw-relay-x64 dist/pfw-relay-arm64 dist/SHA256SUMS.txt)
+          files=(dist/pfw-windows-x86_64.exe dist/pfw-windows-aarch64.exe
+                 dist/pfw-relay-linux-x86_64 dist/pfw-relay-linux-aarch64 dist/SHA256SUMS.txt)
           if gh release view "$VERSION" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-state" 2>/dev/null; then
             if [[ "$(cat "$RUNNER_TEMP/release-state")" == 'true' ]]; then
               gh release upload "$VERSION" "${files[@]}" --clobber
@@ -280,7 +288,7 @@ jobs:
                 --title "$VERSION" --notes-file release-notes.md
             else
               actual="$(gh release view "$VERSION" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
-              expected="$(printf '%s\n' pfw.x64.exe pfw.arm64.exe pfw-relay-x64 pfw-relay-arm64 SHA256SUMS.txt | LC_ALL=C sort)"
+              expected="$(printf '%s\n' pfw-windows-x86_64.exe pfw-windows-aarch64.exe pfw-relay-linux-x86_64 pfw-relay-linux-aarch64 SHA256SUMS.txt | LC_ALL=C sort)"
               [[ "$actual" == "$expected" ]] || {
                 echo 'Published release has an unexpected asset set; review it manually.' >&2
                 exit 1
@@ -292,9 +300,59 @@ jobs:
               --verify-tag --title "$VERSION" --notes-file release-notes.md
           fi
 
+  update-scoop:
+    name: Update in-repo Scoop bucket manifest
+    needs: [prepare, promote, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+
+      - name: Update bucket/pinentry-for-windows.json and push
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          WIN_X86_64_SHA: ${{ needs.publish.outputs.win_x86_64_sha }}
+          WIN_AARCH64_SHA: ${{ needs.publish.outputs.win_aarch64_sha }}
+        run: |
+          set -euo pipefail
+          version_number="${VERSION#v}"
+          base_url="https://github.com/baliestri/pinentry-for-windows/releases/download/$VERSION"
+          jq \
+            --arg version "$version_number" \
+            --arg url64 "$base_url/pfw-windows-x86_64.exe#/pfw.exe" \
+            --arg hash64 "$WIN_X86_64_SHA" \
+            --arg urlArm "$base_url/pfw-windows-aarch64.exe#/pfw.exe" \
+            --arg hashArm "$WIN_AARCH64_SHA" \
+            '.version = $version
+             | .architecture."64bit".url = $url64
+             | .architecture."64bit".hash = $hash64
+             | .architecture.arm64.url = $urlArm
+             | .architecture.arm64.hash = $hashArm' \
+            bucket/pinentry-for-windows.json > bucket/pinentry-for-windows.json.tmp
+          mv bucket/pinentry-for-windows.json.tmp bucket/pinentry-for-windows.json
+          if git diff --quiet -- bucket/pinentry-for-windows.json; then
+            echo 'Scoop manifest is already up to date.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -- bucket/pinentry-for-windows.json
+          git commit -m "chore(scoop): update manifest for $VERSION"
+          scoop_sha="$(git rev-parse HEAD)"
+          git fetch origin +refs/heads/develop:refs/remotes/origin/develop
+          git switch -C develop origin/develop
+          git cherry-pick "$scoop_sha"
+          git push --atomic origin refs/heads/main:refs/heads/main refs/heads/develop:refs/heads/develop
+
   cleanup:
     name: Remove unchanged candidate branch
-    needs: [prepare, validate, sign, promote, publish]
+    needs: [prepare, validate, sign, promote, publish, update-scoop]
     if: ${{ always() && needs.prepare.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:

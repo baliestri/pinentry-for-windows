@@ -1,0 +1,46 @@
+{
+  "version": "2.2.0",
+  "description": "Native Windows Security GnuPG pinentry with optional Windows Hello PRF cache and WSL2 bridge",
+  "homepage": "https://github.com/baliestri/pinentry-for-windows",
+  "license": "Zlib",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/baliestri/pinentry-for-windows/releases/download/v2.2.0/pfw-windows-x86_64.exe#/pfw.exe",
+      "hash": "a1e74d402941640d25d397f4c26f7c64b351a3bc27e79bda88d3bf0a5ecaf952"
+    },
+    "arm64": {
+      "url": "https://github.com/baliestri/pinentry-for-windows/releases/download/v2.2.0/pfw-windows-aarch64.exe#/pfw.exe",
+      "hash": "e795e75d03774b6c413677272885cb71f4cc29278ae1b4a87b1bb9d903896385"
+    }
+  },
+  "bin": "pfw.exe",
+  "notes": [
+    "Configure Windows GnuPG (gpg-agent.conf) interactively with:",
+    "  pfw configure",
+    "Verify prerequisites with:",
+    "  pfw doctor",
+    "Before uninstalling, restore your gpg-agent.conf with:",
+    "  pfw configure --undo"
+  ],
+  "checkver": {
+    "github": "https://github.com/baliestri/pinentry-for-windows"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/baliestri/pinentry-for-windows/releases/download/v$version/pfw-windows-x86_64.exe#/pfw.exe",
+        "hash": {
+          "url": "$baseurl/SHA256SUMS.txt",
+          "regex": "$sha256\\s+pfw-windows-x86_64\\.exe"
+        }
+      },
+      "arm64": {
+        "url": "https://github.com/baliestri/pinentry-for-windows/releases/download/v$version/pfw-windows-aarch64.exe#/pfw.exe",
+        "hash": {
+          "url": "$baseurl/SHA256SUMS.txt",
+          "regex": "$sha256\\s+pfw-windows-aarch64\\.exe"
+        }
+      }
+    }
+  }
+}

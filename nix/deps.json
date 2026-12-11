@@ -1,0 +1,17 @@
+[
+  {
+    "pname": "Meziantou.Analyzer",
+    "version": "3.0.353",
+    "hash": "sha256-tGMbYUoSUY8DIsYE8PQvsbH3Vk1LiDEX2+vCUvdR3xk="
+  },
+  {
+    "pname": "Spectre.Console",
+    "version": "0.57.2",
+    "hash": "sha256-ORLa6NVkaski0XYP4Mg+BtxO7kuIZNOOGFG1uJHrwww="
+  },
+  {
+    "pname": "Spectre.Console.Ansi",
+    "version": "0.57.2",
+    "hash": "sha256-pL8hSDbW0Cy9jpr9HKsfUPzY1WvWP7l0VndwpxHWjCw="
+  }
+]

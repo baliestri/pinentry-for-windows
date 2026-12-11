@@ -12,8 +12,8 @@ $ErrorActionPreference = 'Stop'
 $Repository = 'baliestri/pinentry-for-windows'
 $PinentryProgramPattern = '^\s*pinentry-program\s+'
 $PreviousPinentryProgramPrefix = '# pinentry-for-windows previous-pinentry-program: '
-$PinentryExecutablePattern = 'pfw.*.exe'
-$PinentryExecutableRegex = '^pfw\.(x64|arm64)\.exe$'
+$PinentryExecutablePattern = 'pfw*.exe'
+$PinentryExecutableRegex = '^pfw(-windows-(x86_64|aarch64)|\.(x64|arm64))\.exe$'
 $ChecksumAssetName = 'SHA256SUMS.txt'
 $BrokerRunPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $BrokerRunName = 'PinentryForWindowsBroker'
@@ -46,10 +46,10 @@ function Get-WindowsRuntimeIdentifierCandidates {
 
   switch ( $architecture.ToUpperInvariant()) {
     'AMD64' {
-      return @('x64')
+      return @('x86_64')
     }
     'ARM64' {
-      return @('arm64')
+      return @('aarch64')
     }
     default {
       throw "Unsupported architecture: $architecture."
@@ -118,7 +118,7 @@ function Get-ReleaseAsset {
   )
 
   foreach ($runtimeIdentifier in $RuntimeIdentifiers) {
-    $assetName = "pfw.$runtimeIdentifier.exe"
+    $assetName = "pfw-windows-$runtimeIdentifier.exe"
     $asset = Get-ReleaseAssetByName -Release $Release -AssetName $assetName
 
     if ($null -ne $asset) {
@@ -844,7 +844,7 @@ function Uninstall-PinentryForWindows {
   $preferredExecutable = if ($availableExecutables.Count -gt 0) {
     $architecture = @(Get-WindowsRuntimeIdentifierCandidates)[0]
     $availableExecutables | Where-Object {
-      (Split-Path -Leaf $_) -eq "pfw.$architecture.exe"
+      (Split-Path -Leaf $_) -eq "pfw-windows-$architecture.exe"
     } | Select-Object -First 1
   }
   $cleanupExecutable = if ($null -ne $ownedStartup) {

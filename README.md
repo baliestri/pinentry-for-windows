@@ -27,10 +27,10 @@ shows the paired distribution; there is no editable username field. You never ne
 
 ## Choose where your key lives
 
-| Your GnuPG key is in | Configure this `pinentry-program`            | The prompt appears on                              |
-| :------------------- | :------------------------------------------- | :------------------------------------------------- |
-| Windows              | `pfw.exe`, `pfw.x64.exe`, or `pfw.arm64.exe` | Windows desktop                                    |
-| WSL2                 | `pfw-relay-x64` or `pfw-relay-arm64`         | Windows desktop, labeled with the WSL distribution |
+| Your GnuPG key is in | Configure this `pinentry-program`                              | The prompt appears on                              |
+| :------------------- | :------------------------------------------------------------- | :------------------------------------------------- |
+| Windows              | `pfw.exe`, `pfw-windows-x86_64.exe`, or `pfw-windows-aarch64.exe` | Windows desktop                                    |
+| WSL2                 | `pfw-relay`, `pfw-relay-linux-x86_64`, or `pfw-relay-linux-aarch64` | Windows desktop, labeled with the WSL distribution |
 
 For WSL2, install the Windows side first, then [pair the distribution](#add-a-wsl2-distribution). Pair each distribution
 separately; Windows and WSL private keys are never copied between them.
@@ -39,14 +39,14 @@ separately; Windows and WSL private keys are never copied between them.
 
 ### With Scoop
 
-Install from the [`baliestri/scoop-bucket`](https://github.com/baliestri/scoop-bucket) bucket (no elevation required):
+Install directly from this repository's built-in Scoop bucket (no elevation required):
 
 ```powershell
-scoop bucket add baliestri https://github.com/baliestri/scoop-bucket
-scoop install baliestri/pinentry-for-windows
+scoop bucket add pinentry-for-windows https://github.com/baliestri/pinentry-for-windows
+scoop install pinentry-for-windows/pinentry-for-windows
 ```
 
-Scoop installs `pfw.exe` for your architecture (`x64` or `arm64`) and adds a `pfw` shim to `PATH`. It does **not**
+Scoop installs `pfw.exe` for your architecture (`64bit` / `x86_64` or `arm64` / `aarch64`) and adds a `pfw` shim to `PATH`. It does **not**
 modify `gpg-agent.conf` automatically. To configure Windows GnuPG interactively (backing up `gpg-agent.conf`, asking
 before replacing an existing `pinentry-program`, and restarting `gpg-agent`), run `pfw configure`, then verify
 prerequisites with `pfw doctor`:
@@ -59,6 +59,16 @@ pfw doctor
 Pass `--print-only` to `pfw configure` to print the exact `pinentry-program` line without modifying any file, or
 `--no-restart-agent` to skip restarting `gpg-agent`. Update later with `scoop update pinentry-for-windows`.
 
+### With `ubi`
+
+If you use [`ubi`](https://github.com/houseabsolute/ubi) (Universal Binary Installer):
+
+```powershell
+ubi --project baliestri/pinentry-for-windows --exe pfw --in "$HOME\bin"
+pfw configure
+pfw doctor
+```
+
 ### With the setup script
 
 Run from any directory in PowerShell 7:
@@ -70,7 +80,7 @@ irm 'https://exec.baliestri.dev/pfw-setup.ps1' | iex
 The shortcut URLs currently return HTTP 302 to the raw scripts on `develop`; the commands stay the same when the
 shortcuts later point to `main`. `irm` follows that redirect automatically.
 
-The installer chooses `pfw.x64.exe` or `pfw.arm64.exe`, verifies its release SHA-256 checksum, configures the
+The installer chooses `pfw-windows-x86_64.exe` or `pfw-windows-aarch64.exe`, verifies its release SHA-256 checksum, configures the
 **Windows**
 `gpg-agent.conf`, and restarts the Windows agent. If it finds another `pinentry-program`, it asks before replacing it.
 The default installation directory is GnuPG's `bindir`, which may require running the installation shell with elevation;
@@ -79,7 +89,7 @@ the installed pinentry itself runs normally as your Windows user.
 To check prerequisites without opening a prompt or creating a Windows Hello credential, run the installed binary:
 
 ```powershell
-& 'C:\path\to\pfw.x64.exe' doctor
+& 'C:\path\to\pfw-windows-x86_64.exe' doctor
 ```
 
 Use the actual installed path and architecture. Once configured, signing with an existing Windows GnuPG key brings up
@@ -96,7 +106,7 @@ script, invoke the fetched text as a scriptblock instead of `iex`:
 Set this line in the Windows GnuPG home directory's `gpg-agent.conf`, then run `gpgconf --kill gpg-agent`:
 
 ```text
-pinentry-program C:/path/to/pfw.x64.exe
+pinentry-program C:/path/to/pfw-windows-x86_64.exe
 ```
 
 </details>
@@ -123,15 +133,24 @@ public certificates; the relay never receives the broker's private key.
    Note the printed path to the public `broker.cer`. Run **only the printed `reg add` command** once in an elevated
    Command Prompt.
 
-2. **Initialize the relay in the WSL distribution** that owns your GnuPG key (install `pfw-relay` from a release asset
-   or build from source):
+2. **Install and initialize `pfw-relay` in the WSL distribution** that owns your GnuPG key. You can install `pfw-relay`
+   with **Nix** (built from source via this repository's flake), with **`ubi`** (downloads the prebuilt Native AOT
+   binary from GitHub Releases), or from a source build:
+
+   ```bash
+   # With Nix (flakes enabled)
+   nix profile install github:baliestri/pinentry-for-windows
+
+   # Or with ubi (Universal Binary Installer)
+   ubi --project baliestri/pinentry-for-windows --exe pfw-relay --in ~/.local/bin
+   ```
+
+   Then initialize the Linux-only relay identity under `~/.config/PinentryForWindows/relay` (`0700` dir, `0600` key) and
+   note the printed path to the public `client.cer`:
 
    ```bash
    pfw-relay configure
    ```
-
-   This creates a Linux-only private identity under `~/.config/PinentryForWindows/relay` (`0700` dir, `0600` key) and
-   prints the path to the public `client.cer`.
 
 3. **Approve the WSL client on Windows.** Replace `archlinux` and `YOUR_USER` with your actual values; the distribution
    name becomes the label on the Windows Security window:
@@ -243,10 +262,10 @@ pfw-relay identity trust-broker /mnt/c/path/to/broker.cer --replace
 <details>
 <summary>Manual WSL configuration and file permissions</summary>
 
-After pairing, add `pinentry-program /home/YOUR_USER/.local/bin/pfw-relay-x64` to that distribution's `gpg-agent.conf`
-and run `gpgconf --kill gpg-agent`. Keep the relay identity on the Linux filesystem, with `0700` on its directory and
-`0600` on its private key. A Windows-mounted drive may report broader permissions even after `chmod`, so the relay
-refuses to use a key stored there.
+After pairing, add `pinentry-program /home/YOUR_USER/.local/bin/pfw-relay` (or `pfw-relay-linux-x86_64`) to that
+distribution's `gpg-agent.conf` and run `gpgconf --kill gpg-agent`. Keep the relay identity on the Linux filesystem,
+with `0700` on its directory and `0600` on its private key. A Windows-mounted drive may report broader permissions even
+after `chmod`, so the relay refuses to use a key stored there.
 
 </details>
 
@@ -272,7 +291,7 @@ pinentry window at all.
 To remove the optional persistent cache credential and all its entries, run:
 
 ```powershell
-& 'C:\path\to\pfw.x64.exe' cache clear
+& 'C:\path\to\pfw-windows-x86_64.exe' cache clear
 ```
 
 ## Troubleshooting
@@ -427,9 +446,9 @@ default data directory is `%LOCALAPPDATA%\PinentryForWindows`. The directory for
 installation:
 
 ```powershell
-& 'C:\path\to\pfw.x64.exe' doctor
-& 'C:\path\to\pfw.x64.exe' cache clear
-& 'C:\path\to\pfw.x64.exe' cache clear "$env:LOCALAPPDATA\PinentryForWindows"
+& 'C:\path\to\pfw-windows-x86_64.exe' doctor
+& 'C:\path\to\pfw-windows-x86_64.exe' cache clear
+& 'C:\path\to\pfw-windows-x86_64.exe' cache clear "$env:LOCALAPPDATA\PinentryForWindows"
 ```
 
 `cache clear <40-hex-keygrip>` (also accepting `n/`, `s/`, or `u/` prefixes) removes only the matching **local
@@ -481,14 +500,14 @@ Releases published after the provenance workflow change carry a build provenance
 addition to `SHA256SUMS.txt`. Verify a downloaded file with the GitHub CLI; earlier releases have no attestation:
 
 ```bash
-gh attestation verify pfw.x64.exe --repo baliestri/pinentry-for-windows
+gh attestation verify pfw-windows-x86_64.exe --repo baliestri/pinentry-for-windows
 ```
 
 The release workflow also Authenticode-signs the two Windows executables. Releases published before that change are
 unsigned, and the Linux relays are never signed this way. Check the signature in PowerShell:
 
 ```powershell
-Get-AuthenticodeSignature .\pfw.x64.exe | Format-List Status, SignerCertificate, TimeStamperCertificate
+Get-AuthenticodeSignature .\pfw-windows-x86_64.exe | Format-List Status, SignerCertificate, TimeStamperCertificate
 ```
 
 ## Build from source
