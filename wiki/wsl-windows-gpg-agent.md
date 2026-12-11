@@ -10,7 +10,7 @@ bind-mount that Unix socket while keeping the relay's TLS private key (`client.p
 
 ## Security model
 
-- **Double opt-in (fail-closed):** Pairing a WSL distribution for pinentry (`--approve-client`) does **not** grant
+- **Double opt-in (fail-closed):** Pairing a WSL distribution for pinentry (`pfw client approve`) does **not** grant
   `gpg-agent` access. You must both:
   1. Start the Windows broker with `--enable-gpg-agent`, and
   2. Explicitly approve that client certificate with `pfw client approve-agent <client.cer>`.
@@ -111,7 +111,7 @@ gpg --export-secret-keys
 
 ## 3. Use from a Dev Container (keeping `client.pfx` out of the container)
 
-Run `pfw-relay --agent-socket` in WSL2, then bind-mount **only** the Unix socket into your Dev Container. The container
+Run `pfw-relay agent start` (or `pfw-relay agent service install`) in WSL2, then bind-mount **only** the Unix socket into your Dev Container. The container
 never sees `~/.config/PinentryForWindows/relay/client.pfx`.
 
 Example `.devcontainer/devcontainer.json` snippet:
