@@ -83,8 +83,16 @@ internal static class PinentryCli {
     output.WriteLine("  --renew-broker <dir>    Replace the broker certificate, keeping paired clients");
     output.WriteLine("  --reset-broker <dir>    Remove broker pairing material");
     output.WriteLine("  --vm-id <distribution>  Find the running WSL VM");
-    output.WriteLine("  --broker <dir> [--enable-gpg-agent] [--gpg-extra-socket <path>]");
-    output.WriteLine("                          Run the interactive Windows broker");
+    output.WriteLine("  --broker [<dir>] [--enable-gpg-agent] [--gpg-extra-socket <path>]");
+    output.WriteLine("                          Run the interactive Windows broker in the foreground");
+    output.WriteLine("  --broker-start [<dir>] [--enable-gpg-agent] [--gpg-extra-socket <path>]");
+    output.WriteLine("                          Start the Windows broker in the background (no console)");
+    output.WriteLine("  --broker-stop [<dir>]   Stop the background Windows broker");
+    output.WriteLine("  --broker-status [<dir>] Show whether the background Windows broker is running");
+    output.WriteLine("  --broker-autostart-enable [<dir>] [--enable-gpg-agent] [--gpg-extra-socket <path>]");
+    output.WriteLine("                          Start the background broker at Windows sign-in");
+    output.WriteLine("  --broker-autostart-disable");
+    output.WriteLine("                          Remove broker autostart for the current Windows user");
     output.WriteLine("  --version               Show the pinentry version");
     output.WriteLine("  --help                  Show this help");
   }

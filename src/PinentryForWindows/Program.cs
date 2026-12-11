@@ -79,16 +79,38 @@ try {
       Console.WriteLine(vmId?.ToString("D") ?? "not running");
       return 0;
     }
-    case ["--broker", var _, ..]:
-      if (TryParseBrokerOptions(args[2..], out var brokerOptions)) {
+    case ["--broker", ..]:
+      if (TryParseBrokerInvocation(args[1..], out var brokerDir, out var brokerOptions)) {
         VerboseLog.Write(VerboseEvent.BrokerStarted);
-        var host = new BrokerHost(new BrokerIdentity(args[1]),
+        var host = new BrokerHost(new BrokerIdentity(brokerDir),
           new UiCoordinator(), PinentryPaths.CreateCache(), productVersion, brokerOptions);
         await host.RunAsync(stop.Token).ConfigureAwait(false);
         return 0;
       }
 
       break;
+    case ["--broker-start", ..]:
+      if (TryParseBrokerInvocation(args[1..], out var startDir, out var startOptions)) {
+        return await BrokerProcessManager.StartAsync(startDir, startOptions, stop.Token).ConfigureAwait(false);
+      }
+
+      break;
+    case ["--broker-stop"]:
+      return BrokerProcessManager.Stop(BrokerProcessManager.DefaultBrokerDirectory);
+    case ["--broker-stop", var stopDir] when !stopDir.StartsWith("--", StringComparison.Ordinal):
+      return BrokerProcessManager.Stop(stopDir);
+    case ["--broker-status"]:
+      return BrokerProcessManager.Status(BrokerProcessManager.DefaultBrokerDirectory);
+    case ["--broker-status", var statusDir] when !statusDir.StartsWith("--", StringComparison.Ordinal):
+      return BrokerProcessManager.Status(statusDir);
+    case ["--broker-autostart-enable", ..]:
+      if (TryParseBrokerInvocation(args[1..], out var autostartDir, out var autostartOptions)) {
+        return BrokerProcessManager.EnableAutostart(autostartDir, autostartOptions);
+      }
+
+      break;
+    case ["--broker-autostart-disable"]:
+      return BrokerProcessManager.DisableAutostart();
   }
 
   if (args.Length != 0) {
@@ -110,6 +132,20 @@ catch (OperationCanceledException) {
 catch (Exception error) {
   Console.Error.WriteLine($"Pinentry operation failed: {error.GetType().Name}.");
   return 1;
+}
+
+static bool TryParseBrokerInvocation(string[] tail, out string brokerDirectory, out BrokerOptions options) {
+  var index = 0;
+  if (tail.Length > 0 &&
+      !tail[0].StartsWith("--", StringComparison.Ordinal)) {
+    brokerDirectory = tail[0];
+    index = 1;
+  }
+  else {
+    brokerDirectory = BrokerProcessManager.DefaultBrokerDirectory;
+  }
+
+  return TryParseBrokerOptions(tail[index..], out options);
 }
 
 static bool TryParseBrokerOptions(string[] extraArgs, out BrokerOptions options) {
