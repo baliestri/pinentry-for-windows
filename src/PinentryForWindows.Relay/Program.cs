@@ -50,14 +50,38 @@ try {
       new RelayIdentity(args[1]).Remove();
       Console.WriteLine("Relay identity removed.");
       return 0;
-    case ["--agent-socket", var _]:
-      await AgentSocketRelay.RunAsync(new RelayIdentity(DefaultRelayDirectory()), args[1], stop.Token)
-        .ConfigureAwait(false);
-      return 0;
-    case ["--agent-socket", var _, "--run", var _]:
-      await AgentSocketRelay.RunAsync(new RelayIdentity(args[3]), args[1], stop.Token)
-        .ConfigureAwait(false);
-      return 0;
+    case ["--agent-socket", ..]:
+      if (TryParseAgentArgs(args[1..], out var listenSocket, out var listenRelayDir)) {
+        await AgentSocketRelay.RunAsync(new RelayIdentity(listenRelayDir), listenSocket, stop.Token)
+          .ConfigureAwait(false);
+        return 0;
+      }
+
+      break;
+    case ["--agent-start", ..]:
+      if (TryParseAgentArgs(args[1..], out var startSocket, out var startRelayDir)) {
+        return await AgentServiceManager.StartAsync(new RelayIdentity(startRelayDir), startRelayDir, startSocket,
+          stop.Token).ConfigureAwait(false);
+      }
+
+      break;
+    case ["--agent-stop"]:
+      return await AgentServiceManager.StopAsync(DefaultRelayDirectory(), stop.Token).ConfigureAwait(false);
+    case ["--agent-stop", "--run", var stopRelayDir]:
+      return await AgentServiceManager.StopAsync(stopRelayDir, stop.Token).ConfigureAwait(false);
+    case ["--agent-status"]:
+      return AgentServiceManager.Status(DefaultRelayDirectory());
+    case ["--agent-status", "--run", var statusRelayDir]:
+      return AgentServiceManager.Status(statusRelayDir);
+    case ["--agent-service-install", ..]:
+      if (TryParseAgentArgs(args[1..], out var serviceSocket, out var serviceRelayDir)) {
+        return await AgentServiceManager.InstallSystemdServiceAsync(serviceRelayDir, serviceSocket, stop.Token)
+          .ConfigureAwait(false);
+      }
+
+      break;
+    case ["--agent-service-uninstall"]:
+      return await AgentServiceManager.UninstallSystemdServiceAsync(stop.Token).ConfigureAwait(false);
     case ["--run", var _, "--agent-socket", var _]:
       await AgentSocketRelay.RunAsync(new RelayIdentity(args[1]), args[3], stop.Token)
         .ConfigureAwait(false);
@@ -95,4 +119,29 @@ catch (Exception error) {
 static string DefaultRelayDirectory() {
   return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
     ".config", "PinentryForWindows", "relay");
+}
+
+static bool TryParseAgentArgs(string[] tail, out string socketPath, out string relayDirectory) {
+  socketPath = AgentServiceManager.DefaultSocketPath();
+  relayDirectory = DefaultRelayDirectory();
+
+  var index = 0;
+  if (tail.Length > 0 &&
+      !tail[0].StartsWith("--", StringComparison.Ordinal)) {
+    socketPath = tail[0];
+    index = 1;
+  }
+
+  if (index == tail.Length) {
+    return true;
+  }
+
+  if (tail.Length - index == 2 &&
+      string.Equals(tail[index], "--run", StringComparison.Ordinal) &&
+      !string.IsNullOrWhiteSpace(tail[index + 1])) {
+    relayDirectory = tail[index + 1];
+    return true;
+  }
+
+  return false;
 }

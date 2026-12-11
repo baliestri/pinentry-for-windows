@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -34,8 +35,8 @@ internal static class AgentSocketRelay {
 
     VerboseLog.Write(VerboseEvent.IdentityLoaded);
 
-    var parentDirectory = Path.GetDirectoryName(fullSocketPath)
-                          ?? throw new ArgumentException("Invalid Unix socket path.", nameof(socketPath));
+    var parentDirectory = Path.GetDirectoryName(fullSocketPath) ??
+                          throw new ArgumentException("Invalid Unix socket path.", nameof(socketPath));
     Directory.CreateDirectory(parentDirectory);
     File.SetUnixFileMode(parentDirectory,
       UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -50,8 +51,9 @@ internal static class AgentSocketRelay {
     VerboseLog.Write(VerboseEvent.AgentSocketListening);
     await Console.Error.WriteLineAsync($"Relay agent socket listening at {fullSocketPath}.").ConfigureAwait(false);
 
+    using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(ct);
     try {
-      await AcceptLoopAsync(listener, identity, connectBrokerAsync, ct).ConfigureAwait(false);
+      await RunWithSignalsAsync(listener, identity, connectBrokerAsync, shutdown).ConfigureAwait(false);
     }
     finally {
       try {
@@ -61,6 +63,17 @@ internal static class AgentSocketRelay {
       }
       catch (IOException) { }
     }
+  }
+
+  private static async Task RunWithSignalsAsync(Socket listener, RelayIdentity identity,
+    Func<CancellationToken, Task<Stream>>? connectBrokerAsync, CancellationTokenSource shutdown) {
+    using var sighup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, static context => context.Cancel = true);
+    using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+    {
+      context.Cancel = true;
+      shutdown.Cancel();
+    });
+    await AcceptLoopAsync(listener, identity, connectBrokerAsync, shutdown.Token).ConfigureAwait(false);
   }
 
   private static async Task AcceptLoopAsync(Socket listener, RelayIdentity identity,
