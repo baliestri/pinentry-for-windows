@@ -9,6 +9,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Spectre.Console" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="PinentryForWindows.Relay.Tests" />
   </ItemGroup>
 </Project>
