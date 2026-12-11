@@ -1,0 +1,109 @@
+# Using Windows-Hosted GnuPG Keys from WSL2 and Dev Containers
+
+By default, Pinentry for Windows only forwards **pinentry** prompts from WSL2 to the Windows desktop — private keys stay
+in whichever environment owns them.
+
+When your signing key lives on **Windows** (for example, a **YubiKey** or other OpenPGP smart card managed by Windows
+`gpg-agent` and `scdaemon`), you can opt in to forwarding Windows GnuPG's restricted **`S.gpg-agent.extra`** socket to
+WSL2 over the same `AF_HYPERV` / `AF_VSOCK` + mutual TLS 1.3 transport. Dev Containers running on WSL2 can then
+bind-mount that Unix socket while keeping the relay's TLS private key (`client.pfx`) outside the container.
+
+## Security model
+
+- **Double opt-in (fail-closed):** Pairing a WSL distribution for pinentry (`--approve-client`) does **not** grant
+  `gpg-agent` access. You must both:
+  1. Start the Windows broker with `--enable-gpg-agent`, and
+  2. Explicitly approve that client certificate with `pfw.exe --approve-agent <broker-dir> <client.cer>`.
+- **Restricted socket only:** The broker connects exclusively to Windows GnuPG's `agent-extra-socket`
+  (`S.gpg-agent.extra`), never the unrestricted `S.gpg-agent`. GnuPG itself rejects private key export, `PASSWD`, and
+  administrative commands on the extra socket.
+- **Separate revocation and renewal:**
+  - `pfw.exe --revoke-agent <broker-dir> <client.cer>` revokes agent forwarding while keeping pinentry pairing intact.
+  - `pfw.exe --replace-client` drops any prior `.agent-extra` approval; re-run `--approve-agent` after renewing a relay
+    certificate.
+- **YubiKey recommendation:** Enable **Touch Policy** (`On` or `Fixed`) on your YubiKey for `SIG`, `DEC`, and `AUT`.
+  Even if an untrusted process inside a Dev Container reaches the mounted socket, it cannot extract the key or sign
+  silently without a physical touch.
+- **Window title during PIN prompts:** When signing through `S.gpg-agent.extra`, the PIN dialog is spawned by **Windows
+  `gpg-agent`** itself rather than by the WSL broker. Because `gpg-agent` does not pass remote client identity to
+  pinentry, Windows Security shows the standard `Pinentry for Windows` title (without a `[distro]` label).
+- **No new elevated registry registration:** Agent forwarding is multiplexed over the existing Hyper-V service ID using
+  TLS 1.3 ALPN (`pfw-gpg-agent-extra/1`). Existing v2.1.x pinentry relays continue to work unchanged.
+
+## 1. Enable agent forwarding on Windows
+
+Assuming the WSL2 bridge is already paired (see [Add a WSL2 distribution](../README.md#add-a-wsl2-distribution)):
+
+1. Approve the paired WSL client certificate for `S.gpg-agent.extra`:
+
+   ```powershell
+   pfw --approve-agent "$env:LOCALAPPDATA\PinentryForWindows\broker" `
+     '\\wsl.localhost\archlinux\home\YOUR_USER\.config\PinentryForWindows\relay\client.cer'
+   ```
+
+2. Start (or restart) the Windows broker with `--enable-gpg-agent`:
+
+   ```powershell
+   pfw --broker "$env:LOCALAPPDATA\PinentryForWindows\broker" --enable-gpg-agent
+   ```
+
+   By default, the broker resolves `S.gpg-agent.extra` via `gpgconf --list-dirs agent-extra-socket` (and launches
+   `gpg-agent` once if it is not yet running). Pass `--gpg-extra-socket <path>` together with `--enable-gpg-agent` to
+   override the socket file path explicitly.
+
+3. Confirm the client shows `(gpg-agent-extra approved)` in diagnostics:
+
+   ```powershell
+   pfw --check
+   ```
+
+## 2. Expose the Unix socket in WSL2
+
+Start `pfw-relay --agent-socket` on a path inside the **Linux filesystem** (paths under `/mnt/` are rejected):
+
+```bash
+pfw-relay --agent-socket "${XDG_RUNTIME_DIR:-/tmp}/pfw/S.gpg-agent"
+```
+
+Pass `--run <relay-directory>` if your relay identity is not in `~/.config/PinentryForWindows/relay`. The relay creates
+the parent directory with `0700` and the Unix socket with `0600`, refuses to overwrite an active listener, and removes
+the socket file on clean exit.
+
+To test directly in WSL2 (using a separate GnuPG home with **public keys only**):
+
+```bash
+export GNUPGHOME="$HOME/.gnupg-windows-bridge-test"
+mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+gpg --import /path/to/your-public-key.asc
+printf 'use-agent\n' > "$GNUPGHOME/gpg.conf"
+printf 'no-autostart\n' > "$GNUPGHOME/gpg-agent.conf"
+ln -sf "${XDG_RUNTIME_DIR:-/tmp}/pfw/S.gpg-agent" "$(gpgconf --list-dirs agent-socket)"
+
+# Triggers Windows gpg-agent -> scdaemon -> YubiKey (PIN via Windows pfw.exe + touch)
+echo "test" | gpg --clearsign
+
+# Expected to fail: S.gpg-agent.extra blocks secret key export and direct card commands (gpg --card-status)
+gpg --export-secret-keys
+```
+
+## 3. Use from a Dev Container (keeping `client.pfx` out of the container)
+
+Run `pfw-relay --agent-socket` in WSL2, then bind-mount **only** the Unix socket into your Dev Container. The container
+never sees `~/.config/PinentryForWindows/relay/client.pfx`.
+
+Example `.devcontainer/devcontainer.json` snippet:
+
+```json
+{
+  "mounts": [
+    "source=${localEnv:XDG_RUNTIME_DIR}/pfw/S.gpg-agent,target=/tmp/pfw-gpg-agent/S.gpg-agent,type=bind"
+  ],
+  "postStartCommand": "mkdir -p ~/.gnupg && chmod 700 ~/.gnupg && grep -qxF 'no-autostart' ~/.gnupg/gpg-agent.conf 2>/dev/null || echo 'no-autostart' >> ~/.gnupg/gpg-agent.conf && ln -sf /tmp/pfw-gpg-agent/S.gpg-agent \"$(gpgconf --list-dirs agent-socket)\""
+}
+```
+
+Inside the container:
+1. Import **only your public key** (`gpg --import your-public-key.asc`) and set trust as needed.
+2. Configure Git signing (`git config --global user.signingkey <KEYID>` and `git config --global commit.gpgsign true`).
+3. Run `git commit -S`: `gpg` in the container talks to the mounted socket → WSL2 `pfw-relay` → Windows broker →
+   Windows `S.gpg-agent.extra` → `scdaemon` → your YubiKey (with PIN prompts handled natively by Windows `pfw.exe`).

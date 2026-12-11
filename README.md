@@ -165,6 +165,9 @@ public certificates; the relay never receives the broker's private key.
 Repeat steps 2–4 for each additional distribution. Its client certificate, display label, and cached entries remain
 separate. WSL1 and noninteractive/headless Windows sessions are not supported.
 
+To use **Windows-hosted GnuPG keys** (such as a YubiKey connected to Windows) from WSL2 or a Dev Container without
+copying private keys into Linux, see the opt-in [`S.gpg-agent.extra` bridge guide](wiki/wsl-windows-gpg-agent.md).
+
 <details>
 <summary>Renew the bridge certificates (they are valid for one year)</summary>
 
@@ -319,12 +322,14 @@ The Windows binary accepts these commands (paths are local to Windows):
 | `pfw.exe --clear-cache <data-directory>`                                | Clear a cache in an explicit data directory.                                                         |
 | `pfw.exe --init-broker <broker-directory>`                              | Create or load the Windows broker identity and print its public certificate path.                    |
 | `pfw.exe --approve-client <broker-directory> <client.cer> wsl:<distro>` | Pair a public WSL client certificate with a distribution label.                                      |
-| `pfw.exe --replace-client <broker-directory> <client.cer> wsl:<distro>` | Pair a renewed client certificate and drop the previous pairing of that distribution.                |
-| `pfw.exe --revoke-client <broker-directory> <client.cer>`               | Revoke the matching client certificate.                                                              |
+| `pfw.exe --approve-agent <broker-directory> <client.cer>`               | Allow an already-paired WSL client to reach Windows `S.gpg-agent.extra`.                             |
+| `pfw.exe --revoke-agent <broker-directory> <client.cer>`                | Revoke `gpg-agent-extra` access while keeping pinentry pairing intact.                               |
+| `pfw.exe --replace-client <broker-directory> <client.cer> wsl:<distro>` | Pair a renewed client certificate and drop the previous pairing (and any agent approval).            |
+| `pfw.exe --revoke-client <broker-directory> <client.cer>`               | Revoke the matching client certificate (both pinentry and `gpg-agent-extra`).                        |
 | `pfw.exe --renew-broker <broker-directory>`                             | Replace the broker certificate while keeping paired clients; relays must pin the new one.            |
 | `pfw.exe --reset-broker <broker-directory>`                             | Remove local broker identity and paired clients.                                                     |
 | `pfw.exe --vm-id <distribution>`                                        | Report the running WSL VM ID, or `not running`.                                                      |
-| `pfw.exe --broker <broker-directory>`                                   | Run the Windows broker in the interactive user session.                                              |
+| `pfw.exe --broker <broker-directory>`                                   | Run the Windows broker in the interactive user session (add `--enable-gpg-agent` for agent bridge).  |
 
 `--ui-helper` is an internal, per-prompt process mode; it is not a user command. The Linux binary accepts:
 
@@ -332,6 +337,7 @@ The Windows binary accepts these commands (paths are local to Windows):
 | ------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `pfw-relay`                                                         | Serve the WSL pinentry using `~/.config/PinentryForWindows/relay`. |
 | `pfw-relay --run <relay-directory>`                                 | Serve using an explicit relay identity directory.                  |
+| `pfw-relay --agent-socket <socket-path> [--run <relay-directory>]`  | Expose Windows `S.gpg-agent.extra` on a `0600` Linux Unix socket.  |
 | `pfw-relay --version`                                               | Print `pfw-relay` and the four-part version.                       |
 | `pfw-relay --init <relay-directory>`                                | Create the client key and public `client.cer`.                     |
 | `pfw-relay --renew <relay-directory>`                               | Replace the client key and certificate, keeping the broker pin.    |
