@@ -23,7 +23,8 @@ public sealed class VerboseLoggingTests {
       RedirectStandardOutput = true,
       RedirectStandardError = true
     };
-    start.ArgumentList.Add("--remove-identity");
+    start.ArgumentList.Add("identity");
+    start.ArgumentList.Add("remove");
     start.ArgumentList.Add(unusedDirectory);
     start.Environment["PFW_VERBOSE"] = "1";
     using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start relay.");
