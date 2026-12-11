@@ -13,13 +13,20 @@ using PinentryForWindows.Ui;
 
 namespace PinentryForWindows.Broker;
 
-internal sealed class BrokerHost(BrokerIdentity identity, IPinentryUi ui, IPinentryCache cache, string productVersion) {
+internal sealed class BrokerHost(
+  BrokerIdentity identity,
+  IPinentryUi ui,
+  IPinentryCache cache,
+  string productVersion,
+  BrokerOptions? options = null
+) {
   private const int MAX_SESSIONS = 8;
   private readonly static TimeSpan _pollInterval = TimeSpan.FromSeconds(2);
 
   // A VM without the paired distribution running needs wsl.exe to notice it starting; the relay waits 15 s.
   private readonly static TimeSpan _distributionInterval = TimeSpan.FromSeconds(5);
   private readonly ConcurrentDictionary<long, Task> _active = new();
+  private readonly BrokerOptions _options = options ?? new BrokerOptions();
   private long _nextSession;
 
   private static async Task RejectExpiredCertificateAsync(DateTime expiry) {
@@ -155,14 +162,25 @@ internal sealed class BrokerHost(BrokerIdentity identity, IPinentryUi ui, IPinen
 
       try {
         var authenticated = await BrokerTls.AuthenticateAsync(network, serverCertificate, identity,
-          deadline.Token).ConfigureAwait(false);
+          deadline.Token, _options.EnableGpgAgent).ConfigureAwait(false);
         await using var authenticatedScope = authenticated.ConfigureAwait(false);
         VerboseLog.Write(VerboseEvent.BrokerPeerAuthenticated);
+        if (authenticated.Channel == BrokerChannel.GpgAgentExtra) {
+          VerboseLog.Write(VerboseEvent.BrokerAgentSessionStarted);
+          var agentStream = await GpgExtraSocketConnector.ConnectAsync(_options.GpgExtraSocketPath, ct)
+            .ConfigureAwait(false);
+          await using var agentScope = agentStream.ConfigureAwait(false);
+          await RawStreamBridge.RunAsync(authenticated.Stream, agentStream, ct).ConfigureAwait(false);
+          VerboseLog.Write(VerboseEvent.BrokerAgentSessionFinished);
+          return;
+        }
+
         await PinentryProtocol.RunAsync(authenticated.Stream, authenticated.Origin, true,
           new OriginLabelUi(ui, authenticated.Origin), cache, ct, productVersion).ConfigureAwait(false);
       }
       catch (Exception error) when (error is AuthenticationException or IOException or SocketException or
-                                      OperationCanceledException or InvalidDataException) {
+                                      OperationCanceledException or InvalidDataException or
+                                      InvalidOperationException or TimeoutException) {
         await Console.Error.WriteLineAsync($"Broker connection closed: {error.GetType().Name}.")
           .ConfigureAwait(false);
       }

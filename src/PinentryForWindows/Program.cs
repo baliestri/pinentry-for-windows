@@ -39,6 +39,17 @@ try {
       new BrokerIdentity(args[1]).ApproveClient(args[2], args[3]);
       Console.WriteLine("Client paired.");
       return 0;
+    case ["--approve-agent", var _, var _]:
+      new BrokerIdentity(args[1]).ApproveAgentClient(args[2]);
+      Console.WriteLine("Client approved for gpg-agent-extra forwarding.");
+      return 0;
+    case ["--revoke-agent", var _, var _]:
+    {
+      using var certificate = X509CertificateLoader.LoadCertificateFromFile(args[2]);
+      new BrokerIdentity(args[1]).RevokeAgentClient(certificate);
+      Console.WriteLine("Client gpg-agent-extra access revoked.");
+      return 0;
+    }
     case ["--replace-client", var _, var _, var _]:
       new BrokerIdentity(args[1]).ReplaceClient(args[2], args[3]);
       Console.WriteLine("Client pairing replaced.");
@@ -68,14 +79,16 @@ try {
       Console.WriteLine(vmId?.ToString("D") ?? "not running");
       return 0;
     }
-    case ["--broker", var _]:
-    {
-      VerboseLog.Write(VerboseEvent.BrokerStarted);
-      var host = new BrokerHost(new BrokerIdentity(args[1]),
-        new UiCoordinator(), PinentryPaths.CreateCache(), productVersion);
-      await host.RunAsync(stop.Token).ConfigureAwait(false);
-      return 0;
-    }
+    case ["--broker", var _, ..]:
+      if (TryParseBrokerOptions(args[2..], out var brokerOptions)) {
+        VerboseLog.Write(VerboseEvent.BrokerStarted);
+        var host = new BrokerHost(new BrokerIdentity(args[1]),
+          new UiCoordinator(), PinentryPaths.CreateCache(), productVersion, brokerOptions);
+        await host.RunAsync(stop.Token).ConfigureAwait(false);
+        return 0;
+      }
+
+      break;
   }
 
   if (args.Length != 0) {
@@ -97,4 +110,37 @@ catch (OperationCanceledException) {
 catch (Exception error) {
   Console.Error.WriteLine($"Pinentry operation failed: {error.GetType().Name}.");
   return 1;
+}
+
+static bool TryParseBrokerOptions(string[] extraArgs, out BrokerOptions options) {
+  var enableGpgAgent = false;
+  string? extraSocketPath = null;
+
+  for (var index = 0; index < extraArgs.Length; index++)
+    switch (extraArgs[index]) {
+      case "--enable-gpg-agent":
+        enableGpgAgent = true;
+        break;
+      case "--gpg-extra-socket":
+        if (index + 1 >= extraArgs.Length ||
+            string.IsNullOrWhiteSpace(extraArgs[index + 1])) {
+          options = new BrokerOptions();
+          return false;
+        }
+
+        extraSocketPath = extraArgs[++index];
+        break;
+      default:
+        options = new BrokerOptions();
+        return false;
+    }
+
+  if (extraSocketPath is not null &&
+      !enableGpgAgent) {
+    options = new BrokerOptions();
+    return false;
+  }
+
+  options = new BrokerOptions(enableGpgAgent, extraSocketPath);
+  return true;
 }

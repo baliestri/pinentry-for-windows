@@ -26,10 +26,10 @@ internal static class PinentryDiagnostics {
 
   private static void ReportBridgeCertificates(BrokerIdentity identity, DateTime now) {
     DateTime? broker;
-    IReadOnlyList<(string Origin, DateTime Expiry)> clients;
+    IReadOnlyList<(string Origin, DateTime Expiry, bool AgentApproved)> clients;
     try {
       broker = identity.ServerCertificateExpiry();
-      clients = identity.ClientCertificateExpiries();
+      clients = identity.ClientPairings();
     }
     catch (Exception error) when (error is IOException or CryptographicException or UnauthorizedAccessException) {
       Console.WriteLine("  [WARN] WSL bridge certificates could not be read");
@@ -41,8 +41,11 @@ internal static class PinentryDiagnostics {
     }
 
     ReportCertificate("WSL bridge broker certificate", broker.Value, now, "pfw.exe --renew-broker");
-    foreach (var (origin, expiry) in clients)
-      ReportCertificate($"WSL client certificate for {origin}", expiry, now, "pfw-relay --renew in that distribution");
+    foreach (var (origin, expiry, agentApproved) in clients) {
+      var suffix = agentApproved ? " (gpg-agent-extra approved)" : string.Empty;
+      ReportCertificate($"WSL client certificate for {origin}{suffix}", expiry, now,
+        "pfw-relay --renew in that distribution");
+    }
   }
 
   private static void ReportCertificate(string subject, DateTime expiry, DateTime now, string remedy) {

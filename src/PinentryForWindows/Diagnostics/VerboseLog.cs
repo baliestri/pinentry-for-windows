@@ -19,6 +19,8 @@ internal static class VerboseLog {
       VerboseEvent.BrokerWaitingForVm => "waiting for paired WSL VM",
       VerboseEvent.BrokerListening => "broker listener ready",
       VerboseEvent.BrokerPeerAuthenticated => "WSL client authenticated",
+      VerboseEvent.BrokerAgentSessionStarted => "WSL gpg-agent-extra session started",
+      VerboseEvent.BrokerAgentSessionFinished => "WSL gpg-agent-extra session finished",
       VerboseEvent.PromptQueued => "credential prompt queued",
       VerboseEvent.HelperStarted => "credential helper started",
       VerboseEvent.HelperFinished => "credential helper finished",

@@ -76,12 +76,15 @@ internal static class PinentryCli {
     output.WriteLine("  --clear-cache <dir>     Clear a cache in a specified data directory");
     output.WriteLine("  --init-broker <dir>     Create the broker identity");
     output.WriteLine("  --approve-client <dir> <cert> <origin>  Pair a WSL client");
+    output.WriteLine("  --approve-agent <dir> <cert>            Allow a paired WSL client to use S.gpg-agent.extra");
+    output.WriteLine("  --revoke-agent <dir> <cert>             Revoke gpg-agent-extra access while keeping pinentry");
     output.WriteLine("  --replace-client <dir> <cert> <origin>  Pair a renewed WSL client certificate");
     output.WriteLine("  --revoke-client <dir> <cert>          Revoke a WSL client");
     output.WriteLine("  --renew-broker <dir>    Replace the broker certificate, keeping paired clients");
     output.WriteLine("  --reset-broker <dir>    Remove broker pairing material");
     output.WriteLine("  --vm-id <distribution>  Find the running WSL VM");
-    output.WriteLine("  --broker <dir>          Run the interactive Windows broker");
+    output.WriteLine("  --broker <dir> [--enable-gpg-agent] [--gpg-extra-socket <path>]");
+    output.WriteLine("                          Run the interactive Windows broker");
     output.WriteLine("  --version               Show the pinentry version");
     output.WriteLine("  --help                  Show this help");
   }
