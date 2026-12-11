@@ -329,7 +329,12 @@ The Windows binary accepts these commands (paths are local to Windows):
 | `pfw.exe --renew-broker <broker-directory>`                             | Replace the broker certificate while keeping paired clients; relays must pin the new one.            |
 | `pfw.exe --reset-broker <broker-directory>`                             | Remove local broker identity and paired clients.                                                     |
 | `pfw.exe --vm-id <distribution>`                                        | Report the running WSL VM ID, or `not running`.                                                      |
-| `pfw.exe --broker <broker-directory>`                                   | Run the Windows broker in the interactive user session (add `--enable-gpg-agent` for agent bridge).  |
+| `pfw.exe --broker [<broker-directory>]`                                 | Run the Windows broker in the foreground (add `--enable-gpg-agent` for agent bridge).                |
+| `pfw.exe --broker-start [<broker-directory>] [--enable-gpg-agent]`      | Start the Windows broker in the background (no console window).                                      |
+| `pfw.exe --broker-stop [<broker-directory>]`                            | Stop the background Windows broker.                                                                  |
+| `pfw.exe --broker-status [<broker-directory>]`                          | Report whether the background Windows broker is running (exit `0` running, `1` stopped).             |
+| `pfw.exe --broker-autostart-enable [<dir>] [--enable-gpg-agent]`        | Configure HKCU sign-in autostart for the background Windows broker.                                  |
+| `pfw.exe --broker-autostart-disable`                                    | Remove HKCU sign-in autostart for the Windows broker.                                                |
 
 `--ui-helper` is an internal, per-prompt process mode; it is not a user command. The Linux binary accepts:
 
@@ -337,7 +342,12 @@ The Windows binary accepts these commands (paths are local to Windows):
 | ------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `pfw-relay`                                                         | Serve the WSL pinentry using `~/.config/PinentryForWindows/relay`. |
 | `pfw-relay --run <relay-directory>`                                 | Serve using an explicit relay identity directory.                  |
-| `pfw-relay --agent-socket <socket-path> [--run <relay-directory>]`  | Expose Windows `S.gpg-agent.extra` on a `0600` Linux Unix socket.  |
+| `pfw-relay --agent-socket [<socket-path>] [--run <relay-directory>]` | Expose Windows `S.gpg-agent.extra` in the foreground on a `0600` Unix socket. |
+| `pfw-relay --agent-start [<socket-path>] [--run <relay-directory>]`  | Start the `S.gpg-agent.extra` Unix socket relay in the background.            |
+| `pfw-relay --agent-stop [--run <relay-directory>]`                   | Stop the background agent socket relay cleanly (`SIGTERM`).                   |
+| `pfw-relay --agent-status [--run <relay-directory>]`                 | Report whether the background agent relay is running (`0` running, `1` stop). |
+| `pfw-relay --agent-service-install [<socket-path>] [--run <dir>]`    | Install (and enable when systemd is active) `pfw-agent-relay.service`.        |
+| `pfw-relay --agent-service-uninstall`                                | Disable and remove the `systemd --user` unit `pfw-agent-relay.service`.       |
 | `pfw-relay --version`                                               | Print `pfw-relay` and the four-part version.                       |
 | `pfw-relay --init <relay-directory>`                                | Create the client key and public `client.cer`.                     |
 | `pfw-relay --renew <relay-directory>`                               | Replace the client key and certificate, keeping the broker pin.    |

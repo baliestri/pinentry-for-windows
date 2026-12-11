@@ -41,15 +41,26 @@ Assuming the WSL2 bridge is already paired (see [Add a WSL2 distribution](../REA
      '\\wsl.localhost\archlinux\home\YOUR_USER\.config\PinentryForWindows\relay\client.cer'
    ```
 
-2. Start (or restart) the Windows broker with `--enable-gpg-agent`:
+2. Start (or restart) the Windows broker in the background (no terminal window needed; defaults to
+   `%LOCALAPPDATA%\PinentryForWindows\broker`):
 
    ```powershell
-   pfw --broker "$env:LOCALAPPDATA\PinentryForWindows\broker" --enable-gpg-agent
+   pfw --broker-start --enable-gpg-agent
+   pfw --broker-status
+   ```
+
+   To start it automatically at Windows sign-in (and stop it later if needed):
+
+   ```powershell
+   pfw --broker-autostart-enable --enable-gpg-agent
+   # Later, to stop or remove autostart:
+   # pfw --broker-stop
+   # pfw --broker-autostart-disable
    ```
 
    By default, the broker resolves `S.gpg-agent.extra` via `gpgconf --list-dirs agent-extra-socket` (and launches
    `gpg-agent` once if it is not yet running). Pass `--gpg-extra-socket <path>` together with `--enable-gpg-agent` to
-   override the socket file path explicitly.
+   override the socket file path explicitly, or use `pfw --broker --enable-gpg-agent` to run in the foreground.
 
 3. Confirm the client shows `(gpg-agent-extra approved)` in diagnostics:
 
@@ -59,15 +70,28 @@ Assuming the WSL2 bridge is already paired (see [Add a WSL2 distribution](../REA
 
 ## 2. Expose the Unix socket in WSL2
 
-Start `pfw-relay --agent-socket` on a path inside the **Linux filesystem** (paths under `/mnt/` are rejected):
+Start the relay in the background (defaults to `${XDG_RUNTIME_DIR}/pfw/S.gpg-agent`, or `/tmp/pfw-<uid>/S.gpg-agent`
+when `XDG_RUNTIME_DIR` is unset; paths under `/mnt/` are rejected):
 
 ```bash
-pfw-relay --agent-socket "${XDG_RUNTIME_DIR:-/tmp}/pfw/S.gpg-agent"
+pfw-relay --agent-start
+pfw-relay --agent-status
+# Later, to stop:
+# pfw-relay --agent-stop
 ```
 
-Pass `--run <relay-directory>` if your relay identity is not in `~/.config/PinentryForWindows/relay`. The relay creates
-the parent directory with `0700` and the Unix socket with `0600`, refuses to overwrite an active listener, and removes
-the socket file on clean exit.
+On WSL2 distributions with **systemd** enabled, install the user service instead so it starts automatically and
+restarts on failure:
+
+```bash
+pfw-relay --agent-service-install
+# Later, to remove:
+# pfw-relay --agent-service-uninstall
+```
+
+Pass an explicit `<socket-path>` and/or `--run <relay-directory>` to override the defaults, or run
+`pfw-relay --agent-socket` to stay in the foreground. The relay creates the parent directory with `0700` and the Unix
+socket with `0600`, refuses to overwrite an active listener, and removes the socket file on clean exit.
 
 To test directly in WSL2 (using a separate GnuPG home with **public keys only**):
 
