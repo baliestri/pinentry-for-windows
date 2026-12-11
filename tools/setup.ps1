@@ -858,11 +858,11 @@ function Uninstall-PinentryForWindows {
   }
 
   if ($hasCache) {
-    Invoke-PinentryCommand -FilePath $cleanupExecutable -Arguments @('--clear-cache', $DataDirectory)
+    Invoke-PinentryCommand -FilePath $cleanupExecutable -Arguments @('cache', 'clear', $DataDirectory)
   }
 
   if ($hasBroker) {
-    Invoke-PinentryCommand -FilePath $cleanupExecutable -Arguments @('--reset-broker', $resolvedBrokerDirectory)
+    Invoke-PinentryCommand -FilePath $cleanupExecutable -Arguments @('broker', 'reset', $resolvedBrokerDirectory)
   }
 
   if ($null -ne $ownedStartup) {

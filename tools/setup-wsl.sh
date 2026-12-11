@@ -71,7 +71,7 @@ if "$uninstall"; then
 
   if "$revoked_on_windows"; then
     if [[ -x "$installed" ]]; then
-      "$installed" --remove-identity "$config_dir"
+      "$installed" identity remove "$config_dir"
     else
       rm -f -- "${config_dir}/client.pfx" "${config_dir}/client.cer" "${config_dir}/broker.cer"
       rmdir -- "$config_dir" 2>/dev/null || true
@@ -80,7 +80,7 @@ if "$uninstall"; then
   elif [[ -f "${config_dir}/client.pfx" || -f "${config_dir}/client.cer" ]]; then
     printf 'Revoke this public client certificate on Windows before removing the Linux identity:\n'
     printf '  %s\n' "${config_dir}/client.cer"
-    printf 'On Windows: pfw.exe --revoke-client <broker-directory> <Windows path to client.cer>\n'
+    printf 'On Windows: pfw.exe client revoke <Windows path to client.cer>\n'
     printf 'Then rerun: curl -fsSL %s | bash -s -- --uninstall --revoked-on-windows\n' "$setup_url"
   fi
 
@@ -112,17 +112,17 @@ install -d -m 700 "$config_dir"
 install -d -m 700 "$bin_dir"
 install -m 755 "${temporary}/${asset}" "$installed"
 if [[ ! -f "${config_dir}/client.pfx" ]]; then
-  "$installed" --init "$config_dir"
+  "$installed" identity init "$config_dir"
 elif "$renew"; then
-  "$installed" --renew "$config_dir"
+  "$installed" identity renew "$config_dir"
   printf 'Relay certificate renewed. Pair it again on Windows with -ReplacePairing before the next use.\n'
 fi
 
 if [[ -n "$broker_certificate" ]]; then
   if "$replace_broker"; then
-    "$installed" --trust-broker "$config_dir" "$broker_certificate" --replace
+    "$installed" identity trust-broker "$broker_certificate" --replace --dir "$config_dir"
   else
-    "$installed" --trust-broker "$config_dir" "$broker_certificate"
+    "$installed" identity trust-broker "$broker_certificate" --dir "$config_dir"
   fi
 fi
 

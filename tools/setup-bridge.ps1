@@ -74,7 +74,8 @@ if (-not (Test-Path -LiteralPath $ExecutablePath -PathType Leaf)) {
 if ($RemoveAutostart) {
   if (Test-Path $RunPath) {
     $current = (Get-ItemProperty -Path $RunPath -Name $RunName -ErrorAction SilentlyContinue).$RunName
-    if ($current -and $current.StartsWith('"' + $ExecutablePath + '" --broker ', [StringComparison]::OrdinalIgnoreCase)) {
+    if ($current -and ($current.StartsWith('"' + $ExecutablePath + '" broker ', [StringComparison]::OrdinalIgnoreCase) -or
+      $current.StartsWith('"' + $ExecutablePath + '" --broker ', [StringComparison]::OrdinalIgnoreCase))) {
       Remove-ItemProperty -Path $RunPath -Name $RunName
       Write-Host 'Broker autostart removed.'
     }
@@ -87,13 +88,13 @@ if ($ReplacePairing -and -not $RelayCertificatePath) {
   throw '-ReplacePairing requires -RelayCertificatePath and -Distribution.'
 }
 
-& $ExecutablePath --init-broker $BrokerDirectory
+& $ExecutablePath broker init $BrokerDirectory
 if ($LASTEXITCODE -ne 0) {
   throw 'Broker identity initialization failed.'
 }
 
 if ($RenewBroker) {
-  & $ExecutablePath --renew-broker $BrokerDirectory
+  & $ExecutablePath broker renew $BrokerDirectory
   if ($LASTEXITCODE -ne 0) {
     throw 'Broker certificate renewal failed.'
   }
@@ -112,12 +113,12 @@ if ($RelayCertificatePath) {
   }
 
   $pairingCommand = if ($ReplacePairing) {
-    '--replace-client'
+    'replace'
   }
   else {
-    '--approve-client'
+    'approve'
   }
-  & $ExecutablePath $pairingCommand $BrokerDirectory $RelayCertificatePath "wsl:$Distribution"
+  & $ExecutablePath client $pairingCommand $RelayCertificatePath "wsl:$Distribution" --broker-dir $BrokerDirectory
   if ($LASTEXITCODE -ne 0) {
     throw 'Relay pairing failed.'
   }
@@ -127,7 +128,7 @@ if (-not $NoAutostart) {
   if (-not (Test-Path $RunPath)) {
     New-Item -Path $RunPath -Force | Out-Null
   }
-  $value = '"' + $ExecutablePath + '" --broker "' + $BrokerDirectory + '"'
+  $value = '"' + $ExecutablePath + '" broker start "' + $BrokerDirectory + '"'
   $current = (Get-ItemProperty -Path $RunPath -Name $RunName -ErrorAction SilentlyContinue).$RunName
   if ($current -and $current -ne $value) {
     throw 'An existing broker autostart points elsewhere. Review it before replacement.'
@@ -141,4 +142,4 @@ Write-Host 'Run the following command in an elevated Command Prompt to register 
 Write-Host ('reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\' +
   $ServiceId + '" /v ElementName /t REG_SZ /d "PinentryForWindows Broker" /f')
 Write-Host ('Broker public certificate for the WSL relay: ' + (Join-Path $BrokerDirectory 'broker.cer'))
-Write-Host ('Start the broker for this session with: "' + $ExecutablePath + '" --broker "' + $BrokerDirectory + '"')
+Write-Host ('Start the broker for this session with: "' + $ExecutablePath + '" broker start "' + $BrokerDirectory + '"')

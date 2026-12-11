@@ -205,8 +205,8 @@ try {
     -HomeDirectory $gpgHome -InstallDirectory $installed `
     -DataDirectory $testData -BrokerDirectory $brokerDir
   if ($script:commands.Count -ne 2 -or
-    $script:commands[0] -cne "--clear-cache $testData" -or
-    $script:commands[1] -cne "--reset-broker $brokerDir" -or
+    $script:commands[0] -cne "cache clear $testData" -or
+    $script:commands[1] -cne "broker reset $brokerDir" -or
     -not $script:autostartRemoved -or
     (Test-Path -LiteralPath $ownedPath)) {
     throw 'Uninstall did not clear the cache and broker before removing its executable.'
@@ -234,7 +234,7 @@ try {
 
   function Invoke-PinentryCommand {
     param([string]$FilePath, [string[]]$Arguments)
-    if ($Arguments[0] -eq '--reset-broker') {
+    if ($Arguments.Count -ge 2 -and $Arguments[0] -eq 'broker' -and $Arguments[1] -eq 'reset') {
       throw 'Simulated broker cleanup failure.'
     }
   }
@@ -265,7 +265,7 @@ try {
     -HomeDirectory $gpgHome -InstallDirectory $installed `
     -DataDirectory $testData -BrokerDirectory $brokerDir
   if ($script:commands.Count -ne 1 -or
-    $script:commands[0] -cne "--clear-cache $testData" -or
+    $script:commands[0] -cne "cache clear $testData" -or
     $script:autostartRemoved -or
     -not (Test-Path -LiteralPath (Join-Path $brokerDir 'broker.key.dpapi')) -or
     (Test-Path -LiteralPath $ownedPath)) {
