@@ -100,6 +100,57 @@ public sealed class BrokerIdentityTests {
     Assert.False(CertificateLifetime.IsExpired(now.AddDays(31), now));
   }
 
+  [Fact]
+  public void Agent_approval_requires_existing_pairing_and_revocation_keeps_pinentry() {
+    var directory = TestDirectory();
+    try {
+      var identity = new BrokerIdentity(directory);
+      using var client = CreateClient(directory, "client.cer", out var publicPath);
+
+      Assert.Throws<InvalidOperationException>(() => identity.ApproveAgentClient(publicPath));
+      Assert.False(identity.IsAgentClientApproved(client));
+
+      identity.ApproveClient(publicPath, "wsl:archlinux");
+      Assert.False(identity.IsAgentClientApproved(client));
+
+      identity.ApproveAgentClient(publicPath);
+      Assert.True(identity.IsAgentClientApproved(client));
+      var pairing = Assert.Single(identity.ClientPairings());
+      Assert.Equal("wsl:archlinux", pairing.Origin);
+      Assert.True(pairing.AgentApproved);
+
+      identity.RevokeAgentClient(client);
+      Assert.False(identity.IsAgentClientApproved(client));
+      Assert.StartsWith("wsl:archlinux#", identity.OriginFor(client));
+
+      identity.ApproveAgentClient(publicPath);
+      identity.RevokeClient(client);
+      Assert.False(identity.IsAgentClientApproved(client));
+      Assert.Null(identity.OriginFor(client));
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public void Replacing_client_drops_previous_agent_approval() {
+    var directory = TestDirectory();
+    try {
+      var identity = new BrokerIdentity(directory);
+      using var previous = CreateClient(directory, "previous.cer", out var previousPath);
+      using var renewed = CreateClient(directory, "renewed.cer", out var renewedPath);
+
+      identity.ApproveClient(previousPath, "wsl:archlinux");
+      identity.ApproveAgentClient(previousPath);
+      Assert.True(identity.IsAgentClientApproved(previous));
+
+      identity.ReplaceClient(renewedPath, "wsl:archlinux");
+      Assert.False(identity.IsAgentClientApproved(previous));
+      Assert.False(identity.IsAgentClientApproved(renewed));
+      Assert.StartsWith("wsl:archlinux#", identity.OriginFor(renewed));
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
   private static string TestDirectory() {
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
     var directory = Path.Combine(root, "artifacts", "tests", Guid.NewGuid().ToString("N"));
