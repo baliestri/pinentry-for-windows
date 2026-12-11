@@ -1,0 +1,94 @@
+name: Migrate release asset names
+
+# One-shot manual workflow to rename legacy release assets
+# (pfw.x64.exe / pfw.arm64.exe / pfw-relay-x64 / pfw-relay-arm64)
+# to OS + x86_64/aarch64 names and regenerate SHA256SUMS.txt.
+# Remove this workflow once existing releases have been migrated.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to migrate (e.g. v2.1.1)
+        required: true
+        type: string
+      mode:
+        description: Whether to replace legacy asset names or keep both
+        required: true
+        default: replace
+        type: choice
+        options:
+          - replace
+          - copy
+      dry_run:
+        description: Preview asset mapping and checksums without modifying the release
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  migrate:
+    name: Migrate release ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download and remap release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          MODE: ${{ inputs.mode }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          workdir="$RUNNER_TEMP/migrate-$TAG"
+          mkdir -p "$workdir/old" "$workdir/new"
+
+          declare -A MAP=(
+            [pfw.x64.exe]=pfw-windows-x86_64.exe
+            [pfw.arm64.exe]=pfw-windows-aarch64.exe
+            [pfw-relay-x64]=pfw-relay-linux-x86_64
+            [pfw-relay-arm64]=pfw-relay-linux-aarch64
+          )
+
+          existing="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')"
+          echo "Existing assets on $TAG:"
+          echo "$existing"
+
+          uploaded=()
+          deleted=()
+          for old_name in pfw.x64.exe pfw.arm64.exe pfw-relay-x64 pfw-relay-arm64; do
+            if grep -Fxq "$old_name" <<< "$existing"; then
+              new_name="${MAP[$old_name]}"
+              gh release download "$TAG" --repo "$REPO" --pattern "$old_name" --dir "$workdir/old"
+              cp -a "$workdir/old/$old_name" "$workdir/new/$new_name"
+              uploaded+=("$workdir/new/$new_name")
+              if [[ "$MODE" == "copy" ]]; then
+                cp -a "$workdir/old/$old_name" "$workdir/new/$old_name"
+              else
+                deleted+=("$old_name")
+              fi
+            fi
+          done
+
+          if [[ "${#uploaded[@]}" -eq 0 ]]; then
+            echo "No legacy assets found on $TAG."
+            exit 0
+          fi
+
+          (cd "$workdir/new" && LC_ALL=C sha256sum * > SHA256SUMS.txt)
+          echo "Generated SHA256SUMS.txt:"
+          cat "$workdir/new/SHA256SUMS.txt"
+
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "Dry run enabled; no changes uploaded or deleted."
+            exit 0
+          fi
+
+          gh release upload "$TAG" --repo "$REPO" "${uploaded[@]}" "$workdir/new/SHA256SUMS.txt" --clobber
+          for old_name in "${deleted[@]}"; do
+            gh release delete-asset "$TAG" "$old_name" --repo "$REPO" --yes
+          done
+          echo "Migration complete for $TAG ($MODE)."
