@@ -31,7 +31,8 @@ internal static class BrokerProcessManager {
       CreateNoWindow = true,
       WindowStyle = ProcessWindowStyle.Hidden
     };
-    start.ArgumentList.Add("--broker");
+    start.ArgumentList.Add("broker");
+    start.ArgumentList.Add("run");
     start.ArgumentList.Add(fullDir);
     if (options.EnableGpgAgent) {
       start.ArgumentList.Add("--enable-gpg-agent");
@@ -111,7 +112,8 @@ internal static class BrokerProcessManager {
       return 0;
     }
 
-    if (!current.Contains("--broker", StringComparison.OrdinalIgnoreCase)) {
+    if (!current.Contains("broker ", StringComparison.OrdinalIgnoreCase) &&
+        !current.Contains("--broker", StringComparison.OrdinalIgnoreCase)) {
       throw new InvalidOperationException("Existing HKCU Run entry does not appear to belong to Pinentry for Windows.");
     }
 
@@ -120,9 +122,19 @@ internal static class BrokerProcessManager {
     return 0;
   }
 
+  internal static string? GetAutostartCommand() {
+    using var key = Registry.CurrentUser.OpenSubKey(RUN_KEY_PATH, false);
+    return key?.GetValue(RUN_VALUE_NAME) as string;
+  }
+
+  internal static bool HasStalePidFile(string brokerDirectory) {
+    var fullDir = Path.GetFullPath(brokerDirectory);
+    return File.Exists(PidPath(fullDir)) && !TryGetRunning(fullDir, out var _);
+  }
+
   internal static string FormatAutostartCommand(string executablePath, string brokerDirectory, BrokerOptions options) {
     var builder = new StringBuilder();
-    builder.Append('"').Append(executablePath).Append("\" --broker-start \"").Append(brokerDirectory).Append('"');
+    builder.Append('"').Append(executablePath).Append("\" broker start \"").Append(brokerDirectory).Append('"');
     if (options.EnableGpgAgent) {
       builder.Append(" --enable-gpg-agent");
       if (!string.IsNullOrWhiteSpace(options.GpgExtraSocketPath)) {
@@ -153,7 +165,7 @@ internal static class BrokerProcessManager {
     return false;
   }
 
-  private static bool TryGetRunning(string brokerDirectory, out BrokerPidRecord record) {
+  internal static bool TryGetRunning(string brokerDirectory, out BrokerPidRecord record) {
     var pidPath = PidPath(brokerDirectory);
     if (!File.Exists(pidPath)) {
       record = default;
@@ -217,7 +229,7 @@ internal static class BrokerProcessManager {
     File.WriteAllText(PidPath(brokerDirectory), SerializePidRecord(record), Encoding.UTF8);
   }
 
-  private static void DeletePidFile(string brokerDirectory) {
+  internal static void DeletePidFile(string brokerDirectory) {
     var pidPath = PidPath(brokerDirectory);
     try {
       if (File.Exists(pidPath)) {

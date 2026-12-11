@@ -40,12 +40,12 @@ public sealed class BrokerProcessManagerTests {
   public void FormatAutostartCommand_includes_optional_agent_flags_when_enabled() {
     var plain = BrokerProcessManager.FormatAutostartCommand(@"C:\Tools\pfw.exe", @"C:\Data\broker",
       new BrokerOptions());
-    Assert.Equal("\"C:\\Tools\\pfw.exe\" --broker-start \"C:\\Data\\broker\"", plain);
+    Assert.Equal("\"C:\\Tools\\pfw.exe\" broker start \"C:\\Data\\broker\"", plain);
 
     var withAgent = BrokerProcessManager.FormatAutostartCommand(@"C:\Tools\pfw.exe", @"C:\Data\broker",
       new BrokerOptions(true, @"C:\GnuPG\S.gpg-agent.extra"));
     Assert.Equal(
-      "\"C:\\Tools\\pfw.exe\" --broker-start \"C:\\Data\\broker\" --enable-gpg-agent --gpg-extra-socket \"C:\\GnuPG\\S.gpg-agent.extra\"",
+      "\"C:\\Tools\\pfw.exe\" broker start \"C:\\Data\\broker\" --enable-gpg-agent --gpg-extra-socket \"C:\\GnuPG\\S.gpg-agent.extra\"",
       withAgent);
   }
 

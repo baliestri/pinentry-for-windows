@@ -1,0 +1,222 @@
+// Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
+// See the LICENSE file in the repository root for full license text.
+
+using Microsoft.Win32;
+using PinentryForWindows.Broker;
+using PinentryForWindows.Cache;
+using Spectre.Console;
+
+namespace PinentryForWindows.Cli;
+
+internal static class ConfigureCommand {
+  public static async Task<int> RunAsync(string[] args, CancellationToken ct) {
+    if (!TryParseOptions(args, out var options)) {
+      await Console.Error.WriteLineAsync("Invalid configure options.").ConfigureAwait(false);
+      return 2;
+    }
+
+    var executable = Environment.ProcessPath ??
+                     throw new InvalidOperationException("Current executable path could not be determined.");
+    if (options.PrintOnly) {
+      Console.WriteLine(GnuPgConfigManager.FormatPinentryLine(executable));
+      return 0;
+    }
+
+    if (options.Undo) {
+      return await RunUndoAsync(executable, options, ct).ConfigureAwait(false);
+    }
+
+    var configureGpg = options.Gpg || !options.Bridge;
+    var configureBridge = options.Bridge;
+
+    if (options is { Gpg: false, Bridge: false } &&
+        CliConsole.IsInteractive) {
+      configureGpg = CliConsole.Confirm("Configure Windows GnuPG (gpg-agent.conf) to use this pinentry?", true,
+        options.AssumeYes);
+      configureBridge = CliConsole.Confirm("Configure the WSL2 bridge (broker) as well?", false, options.AssumeYes);
+    }
+
+    if (configureGpg) {
+      await ConfigureWindowsGnuPgAsync(executable, options, ct).ConfigureAwait(false);
+    }
+
+    if (configureBridge) {
+      await ConfigureBridgeAsync(options, ct).ConfigureAwait(false);
+    }
+
+    return 0;
+  }
+
+  private static async Task ConfigureWindowsGnuPgAsync(string executable, ConfigureOptions options,
+    CancellationToken ct) {
+    var homeDir = await GnuPgConfigManager.TryResolveHomeDirectoryAsync(ct).ConfigureAwait(false) ??
+                  throw new InvalidOperationException("gpgconf was not found in PATH; install GnuPG first.");
+    var existing = await GnuPgConfigManager.ReadConfiguredPinentryAsync(homeDir, ct).ConfigureAwait(false);
+    var overwrite = options.AssumeYes;
+    if (existing is not null &&
+        !string.Equals(existing, Path.GetFullPath(executable), StringComparison.OrdinalIgnoreCase) &&
+        !overwrite) {
+      overwrite = CliConsole.Confirm($"Replace existing pinentry-program ({Markup.Escape(existing)})?", true, false);
+    }
+
+    var changed = await GnuPgConfigManager.ConfigurePinentryAsync(homeDir, executable, !options.NoRestartAgent,
+      overwrite, ct).ConfigureAwait(false);
+    AnsiConsole.MarkupLine(changed
+      ? "[green]Configured Windows gpg-agent.conf.[/]"
+      : "[dim]Windows gpg-agent.conf unchanged.[/]");
+  }
+
+  private static async Task ConfigureBridgeAsync(ConfigureOptions options, CancellationToken ct) {
+    var brokerDir = options.BrokerDirectory ?? BrokerProcessManager.DefaultBrokerDirectory;
+    var identity = new BrokerIdentity(brokerDir);
+    using (identity.GetOrCreateServerCertificate()) { }
+
+    AnsiConsole.MarkupLine($"[green]Broker identity ready:[/] {Markup.Escape(identity.PublicCertificatePath)}");
+
+    if (!IsHyperVServiceRegistered()) {
+      var regCommand =
+        $"reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Virtualization\\GuestCommunicationServices\\{HyperVEndpoint.ServiceId}\" " +
+        "/v ElementName /t REG_SZ /d \"PinentryForWindows Broker\" /f";
+      AnsiConsole.Write(new Panel(Markup.Escape(regCommand)) {
+        Header = new PanelHeader("[yellow]Run once in an elevated Command Prompt[/]"),
+        Border = BoxBorder.Rounded
+      });
+    }
+
+    if (!string.IsNullOrWhiteSpace(options.RelayCertificatePath) &&
+        !string.IsNullOrWhiteSpace(options.Distribution)) {
+      identity.ApproveClient(options.RelayCertificatePath, $"wsl:{options.Distribution}");
+      AnsiConsole.MarkupLine($"[green]Paired WSL client:[/] wsl:{Markup.Escape(options.Distribution)}");
+      if (options.EnableGpgAgent) {
+        identity.ApproveAgentClient(options.RelayCertificatePath);
+        AnsiConsole.MarkupLine("[green]Approved S.gpg-agent.extra forwarding for client.[/]");
+      }
+    }
+
+    var brokerOptions = new BrokerOptions(options.EnableGpgAgent);
+    var enableAutostart = options.Autostart ||
+                          CliConsole.IsInteractive &&
+                          CliConsole.Confirm("Enable background broker autostart at Windows sign-in?", true,
+                            options.AssumeYes);
+    if (enableAutostart) {
+      _ = BrokerProcessManager.EnableAutostart(brokerDir, brokerOptions);
+    }
+
+    var startNow = options.StartNow ||
+                   CliConsole.IsInteractive &&
+                   CliConsole.Confirm("Start the background broker now?", true, options.AssumeYes);
+    if (startNow) {
+      _ = await BrokerProcessManager.StartAsync(brokerDir, brokerOptions, ct).ConfigureAwait(false);
+    }
+  }
+
+  private static async Task<int> RunUndoAsync(string executable, ConfigureOptions options, CancellationToken ct) {
+    var homeDir = await GnuPgConfigManager.TryResolveHomeDirectoryAsync(ct).ConfigureAwait(false);
+    if (homeDir is not null) {
+      var restore = true;
+      if (CliConsole.IsInteractive &&
+          !options.AssumeYes) {
+        var choice = AnsiConsole.Prompt(new SelectionPrompt<string>()
+          .Title("How should Windows gpg-agent.conf be updated?")
+          .AddChoices("Restore previous pinentry-program (if recorded)", "Remove pinentry-program line"));
+        restore = choice.StartsWith("Restore", StringComparison.Ordinal);
+      }
+
+      var changed = await GnuPgConfigManager.UnconfigurePinentryAsync(homeDir, executable, restore,
+        !options.NoRestartAgent, ct).ConfigureAwait(false);
+      AnsiConsole.MarkupLine(changed
+        ? "[green]Updated Windows gpg-agent.conf.[/]"
+        : "[dim]No matching pinentry-program entry found in gpg-agent.conf.[/]");
+    }
+
+    var clearCache = options.ClearCache ||
+                     CliConsole.IsInteractive &&
+                     CliConsole.Confirm("Clear persistent Windows Hello cache?", false, options.AssumeYes);
+    if (clearCache) {
+      _ = await PinentryPaths.CreateCache().ClearAllAsync(ct).ConfigureAwait(false);
+      AnsiConsole.MarkupLine("[green]Persistent cache cleared.[/]");
+    }
+
+    var brokerDir = options.BrokerDirectory ?? BrokerProcessManager.DefaultBrokerDirectory;
+    var resetBroker = options.ResetBroker ||
+                      CliConsole.IsInteractive &&
+                      CliConsole.Confirm("Stop broker, disable autostart, and remove broker identity?", false,
+                        options.AssumeYes);
+    if (resetBroker) {
+      _ = BrokerProcessManager.Stop(brokerDir);
+      _ = BrokerProcessManager.DisableAutostart();
+      new BrokerIdentity(brokerDir).Remove();
+      AnsiConsole.MarkupLine("[green]Broker stopped, autostart disabled, and pairing material removed.[/]");
+    }
+
+    return 0;
+  }
+
+  private static bool IsHyperVServiceRegistered() {
+    using var key = Registry.LocalMachine.OpenSubKey(
+      @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\" +
+      HyperVEndpoint.ServiceId);
+    return key is not null;
+  }
+
+  private static bool TryParseOptions(string[] args, out ConfigureOptions options) {
+    options = new ConfigureOptions();
+    for (var i = 0; i < args.Length; i++)
+      switch (args[i]) {
+        case "--gpg": options = options with { Gpg = true }; break;
+        case "--bridge": options = options with { Bridge = true }; break;
+        case "--undo": options = options with { Undo = true }; break;
+        case "--print-only": options = options with { PrintOnly = true }; break;
+        case "--no-restart-agent": options = options with { NoRestartAgent = true }; break;
+        case "--enable-gpg-agent": options = options with { EnableGpgAgent = true }; break;
+        case "--autostart": options = options with { Autostart = true }; break;
+        case "--start": options = options with { StartNow = true }; break;
+        case "--clear-cache": options = options with { ClearCache = true }; break;
+        case "--reset-broker": options = options with { ResetBroker = true }; break;
+        case "--yes":
+        case "-y": options = options with { AssumeYes = true }; break;
+        case "--broker-dir":
+          if (i + 1 >= args.Length) {
+            return false;
+          }
+
+          options = options with { BrokerDirectory = args[++i] };
+          break;
+        case "--distro":
+          if (i + 1 >= args.Length) {
+            return false;
+          }
+
+          options = options with { Distribution = args[++i] };
+          break;
+        case "--relay-cert":
+          if (i + 1 >= args.Length) {
+            return false;
+          }
+
+          options = options with { RelayCertificatePath = args[++i] };
+          break;
+        default:
+          return false;
+      }
+
+    return true;
+  }
+
+  private sealed record ConfigureOptions(
+    bool Gpg = false,
+    bool Bridge = false,
+    bool Undo = false,
+    bool PrintOnly = false,
+    bool NoRestartAgent = false,
+    bool EnableGpgAgent = false,
+    bool Autostart = false,
+    bool StartNow = false,
+    bool ClearCache = false,
+    bool ResetBroker = false,
+    bool AssumeYes = false,
+    string? BrokerDirectory = null,
+    string? Distribution = null,
+    string? RelayCertificatePath = null
+  );
+}

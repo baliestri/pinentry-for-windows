@@ -11,12 +11,12 @@ public sealed class CliCompatibilityTests {
   private const string GRIP = "0123456789ABCDEF0123456789ABCDEF01234567";
 
   [Fact]
-  public async Task Check_reports_current_capabilities_without_creating_a_cache_credential() {
+  public async Task Doctor_reports_current_capabilities_without_creating_a_cache_credential() {
     var directory = TestDirectory();
     try {
-      var result = await RunAsync(directory, "--check");
+      var result = await RunAsync(directory, "doctor");
       Assert.Equal(0, result.ExitCode);
-      Assert.Contains("[OK]", result.StdOut);
+      Assert.Contains("ENVIRONMENT", result.StdOut);
       Assert.DoesNotContain("PasswordVault", result.StdOut);
       Assert.False(File.Exists(Path.Combine(directory, "cache", "hello.cred")));
     }
@@ -24,10 +24,20 @@ public sealed class CliCompatibilityTests {
   }
 
   [Fact]
-  public async Task Clear_cache_without_argument_uses_the_current_data_directory() {
+  public async Task Legacy_check_flag_is_rejected() {
     var directory = TestDirectory();
     try {
-      var result = await RunAsync(directory, "--clear-cache");
+      var result = await RunAsync(directory, "--check");
+      Assert.Equal(2, result.ExitCode);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Cache_clear_without_argument_uses_the_current_data_directory() {
+    var directory = TestDirectory();
+    try {
+      var result = await RunAsync(directory, "cache", "clear");
       Assert.Equal(0, result.ExitCode);
       Assert.Contains("cache", result.StdOut, StringComparison.OrdinalIgnoreCase);
     }
@@ -41,44 +51,79 @@ public sealed class CliCompatibilityTests {
       const string SENSITIVE_ARGUMENT = "sensitive-cli-argument";
       var result = await RunAsync(directory, SENSITIVE_ARGUMENT);
       Assert.NotEqual(0, result.ExitCode);
-      Assert.Contains("Usage", result.StdErr);
+      Assert.Contains("Usage:", result.StdErr);
       Assert.DoesNotContain(SENSITIVE_ARGUMENT, result.StdErr);
     }
     finally { Directory.Delete(directory, true); }
   }
 
   [Fact]
-  public async Task Version_prints_only_the_product_version_on_stdout() {
+  public async Task Version_prints_product_version_and_license_on_stdout() {
     var directory = TestDirectory();
     try {
       var result = await RunAsync(directory, "--version");
       Assert.Equal(0, result.ExitCode);
-      Assert.Matches(@"\Apfw \d+\.\d+\.\d+\.\d+\r?\n\z", result.StdOut);
+      Assert.Matches(
+        @"\APinentry for Windows v\d+\.\d+\.\d+ \([0-9a-f]+ (\d{4}-\d{2}-\d{2}|unknown), zlib/libpng License\)\r?\n\z",
+        result.StdOut);
       Assert.Empty(result.StdErr);
     }
     finally { Directory.Delete(directory, true); }
   }
 
   [Fact]
-  public async Task Help_lists_the_version_command() {
+  public async Task Help_shows_product_name_version_license_and_subcommands() {
     var directory = TestDirectory();
     try {
       var result = await RunAsync(directory, "--help");
       Assert.Equal(0, result.ExitCode);
+      Assert.Contains("Pinentry for Windows", result.StdOut);
+      Assert.Contains("zlib/libpng License", result.StdOut);
+      Assert.Contains("doctor", result.StdOut);
+      Assert.Contains("configure", result.StdOut);
       Assert.Contains("--version", result.StdOut);
+      Assert.Contains("--no-color", result.StdOut);
     }
     finally { Directory.Delete(directory, true); }
   }
 
   [Fact]
-  public async Task Clear_specific_key_only_removes_the_local_windows_entry() {
+  public async Task No_color_flag_is_accepted_on_any_command_without_ansi_escape_codes() {
+    var directory = TestDirectory();
+    try {
+      var version = await RunAsync(directory, "--no-color", "--version");
+      Assert.Equal(0, version.ExitCode);
+      Assert.DoesNotContain("\x1b", version.StdOut, StringComparison.Ordinal);
+
+      var doctor = await RunAsync(directory, "doctor", "--no-color");
+      Assert.Equal(0, doctor.ExitCode);
+      Assert.Contains("ENVIRONMENT", doctor.StdOut);
+      Assert.DoesNotContain("\x1b", doctor.StdOut, StringComparison.Ordinal);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Configure_print_only_prints_pinentry_program_line() {
+    var directory = TestDirectory();
+    try {
+      var result = await RunAsync(directory, "configure", "--print-only");
+      Assert.Equal(0, result.ExitCode);
+      Assert.StartsWith("pinentry-program ", result.StdOut.Trim(), StringComparison.Ordinal);
+      Assert.EndsWith("/pfw.exe", result.StdOut.Trim().Trim('"'), StringComparison.OrdinalIgnoreCase);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Cache_clear_specific_key_only_removes_the_local_windows_entry() {
     var directory = TestDirectory();
     try {
       var cache = new WindowsPrfCache(Path.Combine(directory, "cache"), new FakePrf());
       await cache.WriteAsync("windows", GRIP, "local"u8.ToArray(), CancellationToken.None);
       await cache.WriteAsync("wsl:archlinux", GRIP, "wsl"u8.ToArray(), CancellationToken.None);
 
-      var result = await RunAsync(directory, "--clear-cache", "n/" + GRIP);
+      var result = await RunAsync(directory, "cache", "clear", "n/" + GRIP);
       Assert.Equal(0, result.ExitCode);
       Assert.Null(await cache.ReadAsync("windows", GRIP, CancellationToken.None));
       using var other = await cache.ReadAsync("wsl:archlinux", GRIP, CancellationToken.None);
