@@ -1,9 +1,13 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <Target Name="GetVersionFromGit" BeforeTargets="BeforeBuild">
+  <Target Name="GetVersionFromGit" BeforeTargets="BeforeBuild;GetAssemblyAttributes">
     <Exec Command="git describe --tags --long --match v* --always &gt; gitversion.txt" ContinueOnError="true" />
+    <Exec Command="git show -s --date=short HEAD &gt; gitdate.txt" ContinueOnError="true" />
 
     <ReadLinesFromFile File="gitversion.txt">
       <Output TaskParameter="Lines" PropertyName="GitVersion" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="gitdate.txt" Condition="Exists('gitdate.txt')">
+      <Output TaskParameter="Lines" PropertyName="GitShowLines" />
     </ReadLinesFromFile>
 
     <PropertyGroup>
@@ -17,6 +21,8 @@
       <FileVersion>$(BuildVersion).0</FileVersion>
       <AdditionalCommits>$([System.Text.RegularExpressions.Regex]::Match($(GitVersion), $(RegexGitVersion)).Groups[2].Value)</AdditionalCommits>
       <CommitSHA>$([System.Text.RegularExpressions.Regex]::Match($(GitVersion), $(RegexGitVersion)).Groups[3].Value)</CommitSHA>
+      <CommitDate>$([System.Text.RegularExpressions.Regex]::Match($(GitShowLines), 'Date:\s+(\d{4}-\d{2}-\d{2})').Groups[1].Value)</CommitDate>
+      <CommitDate Condition="'$(CommitDate)' == ''">unknown</CommitDate>
 
       <FormattedVersion Condition="'$(AdditionalCommits)' == '0'">$(BuildVersion) SHA: $(CommitSHA)</FormattedVersion>
       <FormattedVersion Condition="'$(FormattedVersion)' == ''">$(BuildVersion) Commits: $(AdditionalCommits) SHA: $(CommitSHA)</FormattedVersion>
@@ -29,6 +35,11 @@
       <AssemblyVersion>$(FileVersion)</AssemblyVersion>
     </PropertyGroup>
 
-    <Delete Files="gitversion.txt" />
+    <ItemGroup>
+      <AssemblyMetadata Include="CommitSha" Value="$(CommitSHA)" />
+      <AssemblyMetadata Include="CommitDate" Value="$(CommitDate)" />
+    </ItemGroup>
+
+    <Delete Files="gitversion.txt;gitdate.txt" />
   </Target>
 </Project>
