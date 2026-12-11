@@ -1,5 +1,27 @@
 # Pinentry For Windows Changelog
 
+## [2.2.1](https://github.com/baliestri/pinentry-for-windows/compare/v2.2.0..v2.2.1) - 2026-12-11
+
+### ⛰️  Features
+
+- *(nix)* Add Nix flake and package definition for pfw-relay - ([07baef2](https://github.com/baliestri/pinentry-for-windows/commit/07baef2e8ab9332ef1c50220310f5afe4b4b6cb4))
+- *(scoop)* Add in-repo Scoop bucket manifest and release automation - ([82c3d48](https://github.com/baliestri/pinentry-for-windows/commit/82c3d4859c5d19029bb0a39068596b9c3bead2bc))
+
+### 📚 Documentation
+
+- *(readme)* Document Nix, ubi, Scoop bucket, and new asset names - ([48b53c1](https://github.com/baliestri/pinentry-for-windows/commit/48b53c14e7ebd053917203df7db81994bbcad085))
+- *(wiki)* Update WSL gpg-agent guide for subcommand CLI - ([d72b76c](https://github.com/baliestri/pinentry-for-windows/commit/d72b76ce3986a8c23cc344ab15bd99ac9eff0c0e))
+
+### ⚙️ Miscellaneous Tasks
+
+- *(release)* Remove one-shot migration ci - ([1a9880e](https://github.com/baliestri/pinentry-for-windows/commit/1a9880ebd3eb8562eff395ed9c11290a39b01175))
+- *(release)* Add manual workflow to migrate legacy release asset names - ([b376b80](https://github.com/baliestri/pinentry-for-windows/commit/b376b8072d5d5316a34e9f901fde95cd15c681e3))
+
+### Build
+
+- *(relay)* Allow overriding CommitSha and CommitDate in MSBuild - ([f207a1e](https://github.com/baliestri/pinentry-for-windows/commit/f207a1e84eb20763a1c190025fefe9fca6838176))
+- *(release)* Standardize release asset names for ubi compatibility - ([587acbc](https://github.com/baliestri/pinentry-for-windows/commit/587acbc5d17a8855bef60bf4bd952369d75291a4))
+
 ## [2.2.0](https://github.com/baliestri/pinentry-for-windows/compare/v2.1.1..v2.2.0) - 2026-12-11
 
 ### ⛰️  Features
