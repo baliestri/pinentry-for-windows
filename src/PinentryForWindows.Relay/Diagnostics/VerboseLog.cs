@@ -19,6 +19,9 @@ internal static class VerboseLog {
       VerboseEvent.VsockConnected => "vsock connected",
       VerboseEvent.TlsAuthenticated => "TLS authenticated",
       VerboseEvent.RelayFinished => "relay session finished",
+      VerboseEvent.AgentSocketListening => "agent Unix socket listening",
+      VerboseEvent.AgentClientAccepted => "agent Unix client accepted",
+      VerboseEvent.AgentSessionFinished => "agent relay session finished",
       var _ => "operation"
     };
     try { Console.Error.WriteLine("[pfw:relay] " + message); }

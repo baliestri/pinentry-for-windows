@@ -10,18 +10,30 @@ namespace PinentryForWindows.Relay.Security;
 
 [SupportedOSPlatform("linux")]
 internal static class RelayTls {
+  public readonly static SslApplicationProtocol GpgAgentExtraProtocol = new("pfw-gpg-agent-extra/1");
+
   public static async Task<SslStream> AuthenticateAsync(Stream transport, RelayIdentity identity,
-    X509Certificate2 clientCertificate, CancellationToken ct) {
+    X509Certificate2 clientCertificate, CancellationToken ct, SslApplicationProtocol? applicationProtocol = null) {
     var stream = new SslStream(transport, false,
       (_, certificate, _, _) => certificate is not null && identity.IsTrustedBroker(certificate));
     try {
-      await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {
+      var options = new SslClientAuthenticationOptions {
         TargetHost = "pfw-broker",
         ClientCertificates = [clientCertificate],
         EnabledSslProtocols = SslProtocols.Tls13,
         AllowRenegotiation = false,
         CertificateRevocationCheckMode = X509RevocationMode.NoCheck
-      }, ct).ConfigureAwait(false);
+      };
+      if (applicationProtocol is not null) {
+        options.ApplicationProtocols = [applicationProtocol.Value];
+      }
+
+      await stream.AuthenticateAsClientAsync(options, ct).ConfigureAwait(false);
+      if (applicationProtocol is not null &&
+          stream.NegotiatedApplicationProtocol != applicationProtocol.Value) {
+        throw new AuthenticationException("Broker did not negotiate the requested protocol.");
+      }
+
       return stream;
     }
     catch {

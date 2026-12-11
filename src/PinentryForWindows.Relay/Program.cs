@@ -50,6 +50,18 @@ try {
       new RelayIdentity(args[1]).Remove();
       Console.WriteLine("Relay identity removed.");
       return 0;
+    case ["--agent-socket", var _]:
+      await AgentSocketRelay.RunAsync(new RelayIdentity(DefaultRelayDirectory()), args[1], stop.Token)
+        .ConfigureAwait(false);
+      return 0;
+    case ["--agent-socket", var _, "--run", var _]:
+      await AgentSocketRelay.RunAsync(new RelayIdentity(args[3]), args[1], stop.Token)
+        .ConfigureAwait(false);
+      return 0;
+    case ["--run", var _, "--agent-socket", var _]:
+      await AgentSocketRelay.RunAsync(new RelayIdentity(args[1]), args[3], stop.Token)
+        .ConfigureAwait(false);
+      return 0;
   }
 
   string directory;
@@ -58,8 +70,7 @@ try {
     directory = args[1];
   }
   else if (args.Length == 0) {
-    directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-      ".config", "PinentryForWindows", "relay");
+    directory = DefaultRelayDirectory();
   }
   else {
     Console.Error.WriteLine("Unsupported relay command.");
@@ -79,4 +90,9 @@ catch (IdentityExpiredException error) {
 catch (Exception error) {
   Console.Error.WriteLine($"Relay unavailable: {error.GetType().Name}.");
   return 1;
+}
+
+static string DefaultRelayDirectory() {
+  return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+    ".config", "PinentryForWindows", "relay");
 }
