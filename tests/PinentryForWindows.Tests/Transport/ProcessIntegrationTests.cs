@@ -13,8 +13,8 @@ public sealed class ProcessIntegrationTests {
     Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
     var nativeEncoding = Encoding.GetEncoding(0);
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name
-                        ?? throw new InvalidOperationException("Test build configuration could not be determined.");
+    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ??
+                        throw new InvalidOperationException("Test build configuration could not be determined.");
     var executable = Path.Combine(root, "src", "PinentryForWindows", "bin", configuration,
       "net10.0-windows10.0.26100.0", "pfw.exe");
     var start = new ProcessStartInfo(executable) {
@@ -60,8 +60,8 @@ public sealed class ProcessIntegrationTests {
   [Fact]
   public async Task Local_process_handles_assuan_without_text_reencoding() {
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name
-                        ?? throw new InvalidOperationException("Test build configuration could not be determined.");
+    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ??
+                        throw new InvalidOperationException("Test build configuration could not be determined.");
     var executable = Path.Combine(root, "src", "PinentryForWindows", "bin", configuration,
       "net10.0-windows10.0.26100.0", "pfw.exe");
     Assert.True(File.Exists(executable), "Build the Windows executable before running process tests.");
@@ -100,8 +100,8 @@ public sealed class ProcessIntegrationTests {
   [Fact]
   public async Task Verbose_local_session_writes_only_to_stderr() {
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name
-                        ?? throw new InvalidOperationException("Test build configuration could not be determined.");
+    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ??
+                        throw new InvalidOperationException("Test build configuration could not be determined.");
     var executable = Path.Combine(root, "src", "PinentryForWindows", "bin", configuration,
       "net10.0-windows10.0.26100.0", "pfw.exe");
     var start = new ProcessStartInfo(executable) {

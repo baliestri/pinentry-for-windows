@@ -13,8 +13,8 @@ public sealed class VerboseLoggingTests {
     }
 
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name
-                        ?? throw new InvalidOperationException("Test build configuration could not be determined.");
+    var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ??
+                        throw new InvalidOperationException("Test build configuration could not be determined.");
     var executable = Path.Combine(root, "src", "PinentryForWindows.Relay", "bin", configuration,
       "net10.0", "pfw-relay");
     var unusedDirectory = Path.Combine(root, "artifacts", "tests", "relay-verbose-unused");
