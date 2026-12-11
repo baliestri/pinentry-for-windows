@@ -1,18 +1,20 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Target Name="GetCommitMetadataFromGit" BeforeTargets="BeforeBuild;GetAssemblyAttributes">
-    <Exec Command="git rev-parse --short HEAD &gt; gitsha.txt" ContinueOnError="true" />
-    <Exec Command="git show -s --date=short HEAD &gt; gitdate.txt" ContinueOnError="true" />
+    <Exec Command="git rev-parse --short HEAD &gt; gitsha.txt" ContinueOnError="true" Condition="'$(CommitSha)' == ''" />
+    <Exec Command="git show -s --date=short HEAD &gt; gitdate.txt" ContinueOnError="true" Condition="'$(CommitDate)' == ''" />
 
-    <ReadLinesFromFile File="gitsha.txt" Condition="Exists('gitsha.txt')">
+    <ReadLinesFromFile File="gitsha.txt" Condition="'$(CommitSha)' == '' and Exists('gitsha.txt')">
       <Output TaskParameter="Lines" PropertyName="RelayCommitSHA" />
     </ReadLinesFromFile>
-    <ReadLinesFromFile File="gitdate.txt" Condition="Exists('gitdate.txt')">
+    <ReadLinesFromFile File="gitdate.txt" Condition="'$(CommitDate)' == '' and Exists('gitdate.txt')">
       <Output TaskParameter="Lines" PropertyName="RelayGitShowLines" />
     </ReadLinesFromFile>
 
     <PropertyGroup>
+      <RelayCommitSHA Condition="'$(CommitSha)' != ''">$(CommitSha)</RelayCommitSHA>
       <RelayCommitSHA Condition="'$(RelayCommitSHA)' == ''">0000000</RelayCommitSHA>
-      <RelayCommitDate>$([System.Text.RegularExpressions.Regex]::Match($(RelayGitShowLines), 'Date:\s+(\d{4}-\d{2}-\d{2})').Groups[1].Value)</RelayCommitDate>
+      <RelayCommitDate Condition="'$(CommitDate)' != ''">$(CommitDate)</RelayCommitDate>
+      <RelayCommitDate Condition="'$(RelayCommitDate)' == ''">$([System.Text.RegularExpressions.Regex]::Match($(RelayGitShowLines), 'Date:\s+(\d{4}-\d{2}-\d{2})').Groups[1].Value)</RelayCommitDate>
       <RelayCommitDate Condition="'$(RelayCommitDate)' == ''">unknown</RelayCommitDate>
     </PropertyGroup>
 
@@ -21,6 +23,6 @@
       <AssemblyMetadata Include="CommitDate" Value="$(RelayCommitDate)" />
     </ItemGroup>
 
-    <Delete Files="gitsha.txt;gitdate.txt" />
+    <Delete Files="gitsha.txt;gitdate.txt" Condition="Exists('gitsha.txt') or Exists('gitdate.txt')" />
   </Target>
 </Project>
