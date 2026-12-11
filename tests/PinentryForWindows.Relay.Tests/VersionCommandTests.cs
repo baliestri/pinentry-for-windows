@@ -58,7 +58,10 @@ public sealed class VersionCommandTests {
     var start = new ProcessStartInfo(executable) {
       UseShellExecute = false,
       RedirectStandardOutput = true,
-      RedirectStandardError = true
+      RedirectStandardError = true,
+      Environment = {
+        ["GITHUB_ACTIONS"] = "true"
+      }
     };
     foreach (var arg in args) start.ArgumentList.Add(arg);
 

@@ -153,7 +153,8 @@ public sealed class CliCompatibilityTests {
       RedirectStandardError = true,
       Environment = {
         ["PFW_DATA_DIR"] = directory,
-        ["GNUPGHOME"] = directory
+        ["GNUPGHOME"] = directory,
+        ["GITHUB_ACTIONS"] = "true"
       }
     };
     foreach (var arg in args) start.ArgumentList.Add(arg);

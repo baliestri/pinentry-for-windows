@@ -35,12 +35,20 @@ internal static class RelayCliConsole {
   }
 
   public static IAnsiConsole CreateConsole(TextWriter? output = null) {
-    var disableColor = output is not null || _noColor;
-    return AnsiConsole.Create(new AnsiConsoleSettings {
+    var disableColor = output is not null || _noColor || Console.IsOutputRedirected;
+    var console = AnsiConsole.Create(new AnsiConsoleSettings {
       Ansi = disableColor ? AnsiSupport.No : AnsiSupport.Detect,
       ColorSystem = disableColor ? ColorSystemSupport.NoColors : ColorSystemSupport.Detect,
+      Enrichment = new ProfileEnrichment { UseDefaultEnrichers = !disableColor },
       Out = new AnsiConsoleOutput(output ?? Console.Out)
     });
+    if (disableColor) {
+      console.Profile.Capabilities.Ansi = false;
+      console.Profile.Capabilities.ColorSystem = ColorSystem.NoColors;
+      console.Profile.Capabilities.Links = false;
+    }
+
+    return console;
   }
 
   public static void WriteBanner(IAnsiConsole console, string subtitle) {
