@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using Microsoft.Win32;
 using PinentryForWindows.Broker;
 using PinentryForWindows.Cache;
+using PinentryForWindows.Errors;
 using Spectre.Console;
 
 namespace PinentryForWindows.Cli;
@@ -59,7 +60,8 @@ internal static class PinentryDiagnostics {
       new("ENVIRONMENT", "windows hello (prf)", helloAvailable ? DoctorSeverity.Ok : DoctorSeverity.Warn,
         helloAvailable
           ? "platform authenticator available (PRF verified only when used)"
-          : "platform authenticator unavailable; persistent cache disabled"),
+          : "platform authenticator unavailable; persistent cache disabled",
+        Code: helloAvailable ? null : PfwErrorCode.HelloCacheUnavailable),
       new("ENVIRONMENT", "cache directory", DoctorSeverity.Ok, PinentryPaths.DataDirectory)
     };
 
@@ -74,7 +76,7 @@ internal static class PinentryDiagnostics {
     var homeDir = await GnuPgConfigManager.TryResolveHomeDirectoryAsync(ct).ConfigureAwait(false);
     if (homeDir is null) {
       checks.Add(new DoctorCheck("GNUPG", "gpgconf", DoctorSeverity.Warn,
-        "not found in PATH — install GnuPG to configure pinentry"));
+        "not found in PATH — install GnuPG to configure pinentry", Code: PfwErrorCode.GpgConfNotFound));
       return;
     }
 
@@ -103,8 +105,10 @@ internal static class PinentryDiagnostics {
       brokerExpiry = identity.ServerCertificateExpiry();
       clients = identity.ClientPairings();
     }
-    catch (Exception error) when (error is IOException or CryptographicException or UnauthorizedAccessException) {
-      checks.Add(new DoctorCheck("WSL2 BRIDGE", "certificates", DoctorSeverity.Fail, "could not be read"));
+    catch (Exception error) when (error is IOException or CryptographicException or UnauthorizedAccessException
+                                    or PfwException) {
+      checks.Add(new DoctorCheck("WSL2 BRIDGE", "certificates", DoctorSeverity.Fail, "could not be read",
+        Code: PfwErrorCode.BrokerIdentityDamaged));
       return;
     }
 
@@ -114,7 +118,7 @@ internal static class PinentryDiagnostics {
       return;
     }
 
-    AddCertificateCheck(checks, "broker certificate", brokerExpiry.Value,
+    AddCertificateCheck(checks, "broker certificate", brokerExpiry.Value, PfwErrorCode.BrokerCertificateExpired,
       "Renew expired broker certificate",
       _ =>
       {
@@ -122,10 +126,7 @@ internal static class PinentryDiagnostics {
         return Task.CompletedTask;
       });
 
-    foreach (var (origin, expiry, agentApproved) in clients) {
-      var suffix = agentApproved ? " (gpg-agent-extra)" : string.Empty;
-      AddCertificateCheck(checks, $"client {origin}{suffix}", expiry);
-    }
+    AddClientChecks(checks, clients, brokerDir);
 
     var hyperVRegistered = IsHyperVServiceRegistered();
     checks.Add(new DoctorCheck("WSL2 BRIDGE", "hyper-v service",
@@ -133,15 +134,46 @@ internal static class PinentryDiagnostics {
       hyperVRegistered
         ? "registered in HKLM"
         : "not registered — run elevated: reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Virtualization\\GuestCommunicationServices\\" +
-          HyperVEndpoint.ServiceId + "\" /v ElementName /t REG_SZ /d \"PinentryForWindows Broker\" /f"));
+          HyperVEndpoint.ServiceId + "\" /v ElementName /t REG_SZ /d \"PinentryForWindows Broker\" /f",
+      Code: hyperVRegistered ? null : PfwErrorCode.HyperVServiceNotRegistered));
 
     AddBrokerProcessAndAutostartChecks(checks, brokerDir);
+    if (new BrokerErrorLog(brokerDir).ReadLast() is { } last) {
+      checks.Add(new DoctorCheck("WSL2 BRIDGE", "last broker error", DoctorSeverity.Info,
+        $"{last.TimeUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}: " +
+        PfwErrorCatalog.Get(last.Code).Title, Code: last.Code));
+    }
 
     if (clients.Any(static client => client.AgentApproved)) {
       var extraSocket = await GnuPgConfigManager.TryResolveExtraSocketPathAsync(ct).ConfigureAwait(false);
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "S.gpg-agent.extra",
         extraSocket is not null ? DoctorSeverity.Ok : DoctorSeverity.Warn,
-        extraSocket ?? "could not resolve agent-extra-socket via gpgconf"));
+        extraSocket ?? "could not resolve agent-extra-socket via gpgconf",
+        Code: extraSocket is null ? PfwErrorCode.GpgConfFailed : null));
+    }
+  }
+
+  private static void AddClientChecks(List<DoctorCheck> checks,
+    IReadOnlyList<(string Origin, DateTime Expiry, bool AgentApproved)> clients, string brokerDir) {
+    var brokerRunning = BrokerProcessManager.TryGetRunning(brokerDir, out var running);
+    var agentEnabled = brokerRunning && running.EnableGpgAgent;
+    if (brokerRunning &&
+        !agentEnabled &&
+        clients.Any(static client => client.AgentApproved)) {
+      checks.Add(new DoctorCheck("WSL2 BRIDGE", "gpg-agent forwarding", DoctorSeverity.Warn,
+        "off, but a client is approved for it; run pfw broker stop, then pfw broker start --enable-gpg-agent " +
+        "(for sign-in: pfw broker autostart enable --enable-gpg-agent)",
+        Code: PfwErrorCode.AgentForwardingDisabled));
+    }
+
+    foreach (var (origin, expiry, agentApproved) in clients) {
+      var suffix = agentApproved ? " (gpg-agent-extra)" : string.Empty;
+      AddCertificateCheck(checks, $"client {origin}{suffix}", expiry, PfwErrorCode.RelayCertificateExpired);
+      if (agentEnabled && !agentApproved) {
+        checks.Add(new DoctorCheck("WSL2 BRIDGE", $"gpg-agent {origin}", DoctorSeverity.Info,
+          "pinentry only; to also allow gpg-agent: pfw client approve-agent <client.cer>",
+          Code: PfwErrorCode.ClientRejectedNoAgentAccess));
+      }
     }
   }
 
@@ -184,16 +216,16 @@ internal static class PinentryDiagnostics {
     checks.Add(new DoctorCheck("WSL2 BRIDGE", "autostart", valid ? DoctorSeverity.Ok : DoctorSeverity.Warn,
       valid ? "configured in HKCU Run" : $"points to missing executable ({exePath})",
       valid ? null : "Disable broken HKCU broker autostart entry",
-      fixAutostart));
+      fixAutostart, valid ? null : PfwErrorCode.AutostartEntryInvalid));
   }
 
   private static void AddCertificateCheck(List<DoctorCheck> checks, string name, DateTime expiry,
-    string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null) {
+    PfwErrorCode expiredCode, string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null) {
     var now = DateTime.UtcNow;
     var date = expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     if (CertificateLifetime.IsExpired(expiry, now)) {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", name, DoctorSeverity.Fail, $"expired on {date}",
-        expiredFixDescription, expiredFix));
+        expiredFixDescription, expiredFix, expiredCode));
     }
     else if (CertificateLifetime.IsExpiringSoon(expiry, now)) {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", name, DoctorSeverity.Warn, $"expires on {date}"));
@@ -298,14 +330,19 @@ internal static class PinentryDiagnostics {
         var fixTag = check.FixAsync is not null && check.Severity is DoctorSeverity.Warn or DoctorSeverity.Fail
           ? " [dim](fixable)[/]"
           : string.Empty;
+        var codeTag = check.Code is { } code ? $" [dim]{PfwErrorReporter.CodeText(code)}[/]" : string.Empty;
         grid.AddRow(
           new Markup(symbol),
           new Markup($"[darkorange]{Markup.Escape(check.Name)}[/]"),
-          new Markup($"[{detailStyle}]{Markup.Escape(check.Details)}[/]{fixTag}"));
+          new Markup($"[{detailStyle}]{Markup.Escape(check.Details)}[/]{codeTag}{fixTag}"));
       }
 
       console.Write(grid);
       console.WriteLine();
+    }
+
+    if (checks.Any(static check => check.Code is not null)) {
+      console.MarkupLine($"[dim]Look up PFW codes at {Markup.Escape(PfwErrorReporter.WIKI_URL)}[/]");
     }
 
     var failures = checks.Count(static c => c.Severity == DoctorSeverity.Fail);
@@ -350,5 +387,6 @@ internal static class PinentryDiagnostics {
     DoctorSeverity Severity,
     string Details,
     string? FixDescription = null,
-    Func<CancellationToken, Task>? FixAsync = null);
+    Func<CancellationToken, Task>? FixAsync = null,
+    PfwErrorCode? Code = null);
 }
