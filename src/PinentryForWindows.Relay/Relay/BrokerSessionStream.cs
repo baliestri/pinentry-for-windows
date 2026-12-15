@@ -1,6 +1,7 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using PinentryForWindows.Errors;
@@ -8,8 +9,9 @@ using PinentryForWindows.Errors;
 namespace PinentryForWindows.Relay.Relay;
 
 /// <summary>
-///   Broker side of a session. Both protocols start with a greeting from the broker, so a connection that ends before
-///   the first byte was refused. TLS 1.3 reports a rejected client certificate only here, after the handshake.
+///   Broker side of a session. An accepted session always brings something from the broker: the greeting of the Assuan
+///   protocols or the answer to the first SSH request. A connection that ends before the first byte was refused; TLS
+///   1.3 reports a rejected client certificate only here, after the handshake.
 /// </summary>
 internal sealed class BrokerSessionStream(Stream inner) : Stream {
   private volatile bool _receivedAny;
@@ -45,6 +47,22 @@ internal sealed class BrokerSessionStream(Stream inner) : Stream {
   public override async Task FlushAsync(CancellationToken cancellationToken) {
     try { await inner.FlushAsync(cancellationToken).ConfigureAwait(false); }
     catch (Exception error) when (IsTransportFailure(error)) { throw Closed(error); }
+  }
+
+  /// <summary>
+  ///   Tells the broker that the local client left, so it can drop a signature nobody is waiting for. Answers can
+  ///   still be read.
+  /// </summary>
+  public async Task FinishSendingAsync() {
+    try {
+      switch (inner) {
+        case SslStream tls: await tls.ShutdownAsync().ConfigureAwait(false); break;
+        case NetworkStream network: network.Socket.Shutdown(SocketShutdown.Send); break;
+      }
+    }
+    catch (Exception error) when (IsTransportFailure(error) || error is InvalidOperationException) {
+      // The broker closed first; the pending read reports why.
+    }
   }
 
   public override void Flush()

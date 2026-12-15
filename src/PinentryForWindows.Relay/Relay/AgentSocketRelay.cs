@@ -2,6 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Collections.Concurrent;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -17,63 +18,87 @@ internal static class AgentSocketRelay {
   private const int MAX_SESSIONS = 8;
   private const int BUFFER_SIZE = 4096;
 
-  public static async Task RunAsync(RelayIdentity identity, string socketPath, CancellationToken ct,
-    Func<CancellationToken, Task<Stream>>? connectBrokerAsync = null) {
+  /// <summary>
+  ///   Serves the gpg-agent socket and, when <paramref name="sshSocketPath" /> is given, the SSH agent socket. If one
+  ///   of them cannot be opened, neither is left behind.
+  /// </summary>
+  public static async Task RunAsync(RelayIdentity identity, string socketPath, string? sshSocketPath,
+    CancellationToken ct, Func<SslApplicationProtocol, CancellationToken, Task<Stream>>? connectBrokerAsync = null) {
     if (!OperatingSystem.IsLinux()) {
       throw new PfwException(PfwErrorCode.UnsupportedPlatform);
     }
 
-    var fullSocketPath = Path.GetFullPath(socketPath);
-    ValidateSocketPath(fullSocketPath);
+    var endpoints = new List<(string Path, SslApplicationProtocol Protocol)> {
+      (Path.GetFullPath(socketPath), RelayTls.GpgAgentExtraProtocol)
+    };
+    if (sshSocketPath is not null) {
+      endpoints.Add((Path.GetFullPath(sshSocketPath), RelayTls.SshAgentProtocol));
+    }
+
+    foreach (var (path, _) in endpoints) ValidateSocketPath(path);
 
     identity.EnsureCurrent();
     using (identity.LoadClientCertificate()) { }
 
     VerboseLog.Write(VerboseEvent.IdentityLoaded);
 
-    var parentDirectory = Path.GetDirectoryName(fullSocketPath) ??
-                          throw new PfwException(PfwErrorCode.SocketPathInvalid);
+    var connect = connectBrokerAsync ?? ((protocol, token) => ConnectBrokerViaVsockAsync(identity, protocol, token));
+    var sockets = new List<AgentSocket>();
+    using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    try {
+      foreach (var (path, protocol) in endpoints) {
+        sockets.Add(await OpenAsync(path, protocol, connect, ct).ConfigureAwait(false));
+        VerboseLog.Write(VerboseEvent.AgentSocketListening);
+        await Console.Error.WriteLineAsync($"Relay agent socket listening at {path}.").ConfigureAwait(false);
+      }
+
+      await RunWithSignalsAsync(sockets, shutdown).ConfigureAwait(false);
+    }
+    finally {
+      foreach (var socket in sockets) socket.Dispose();
+    }
+  }
+
+  private static async Task<AgentSocket> OpenAsync(string path, SslApplicationProtocol protocol,
+    Func<SslApplicationProtocol, CancellationToken, Task<Stream>> connect, CancellationToken ct) {
+    var parentDirectory = Path.GetDirectoryName(path) ?? throw new PfwException(PfwErrorCode.SocketPathInvalid);
     Directory.CreateDirectory(parentDirectory);
     File.SetUnixFileMode(parentDirectory,
       UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-    await EnsureSocketPathAvailableAsync(fullSocketPath, ct).ConfigureAwait(false);
+    await EnsureSocketPathAvailableAsync(path, ct).ConfigureAwait(false);
 
-    using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-    listener.Bind(new UnixDomainSocketEndPoint(fullSocketPath));
-    File.SetUnixFileMode(fullSocketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-    listener.Listen(MAX_SESSIONS);
-
-    VerboseLog.Write(VerboseEvent.AgentSocketListening);
-    await Console.Error.WriteLineAsync($"Relay agent socket listening at {fullSocketPath}.").ConfigureAwait(false);
-
-    using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
     try {
-      await RunWithSignalsAsync(listener, identity, connectBrokerAsync, shutdown).ConfigureAwait(false);
+      listener.Bind(new UnixDomainSocketEndPoint(path));
+      File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+      listener.Listen(MAX_SESSIONS);
+      return new AgentSocket(listener, path, protocol, connect);
     }
-    finally {
-      try {
-        if (File.Exists(fullSocketPath)) {
-          File.Delete(fullSocketPath);
-        }
-      }
-      catch (IOException) { }
+    catch {
+      listener.Dispose();
+      throw;
     }
   }
 
-  private static async Task RunWithSignalsAsync(Socket listener, RelayIdentity identity,
-    Func<CancellationToken, Task<Stream>>? connectBrokerAsync, CancellationTokenSource shutdown) {
+  private static async Task RunWithSignalsAsync(List<AgentSocket> sockets, CancellationTokenSource shutdown) {
     using var sighup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, static context => context.Cancel = true);
     using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
     {
       context.Cancel = true;
       shutdown.Cancel();
     });
-    await AcceptLoopAsync(listener, identity, connectBrokerAsync, shutdown.Token).ConfigureAwait(false);
+
+    var loops = sockets.Select(socket => AcceptLoopAsync(socket, shutdown.Token)).ToArray();
+    try { await Task.WhenAny(loops).ConfigureAwait(false); }
+    finally {
+      // One socket failing must not leave the other one serving on its own.
+      await shutdown.CancelAsync().ConfigureAwait(false);
+      await Task.WhenAll(loops).ConfigureAwait(false);
+    }
   }
 
-  private static async Task AcceptLoopAsync(Socket listener, RelayIdentity identity,
-    Func<CancellationToken, Task<Stream>>? connectBrokerAsync, CancellationToken ct) {
+  private static async Task AcceptLoopAsync(AgentSocket socket, CancellationToken ct) {
     using var permits = new SemaphoreSlim(MAX_SESSIONS);
     var active = new ConcurrentDictionary<long, Task>();
     long nextSession = 0;
@@ -82,7 +107,7 @@ internal static class AgentSocketRelay {
       while (!ct.IsCancellationRequested) {
         await permits.WaitAsync(ct).ConfigureAwait(false);
         Socket client;
-        try { client = await listener.AcceptAsync(ct).ConfigureAwait(false); }
+        try { client = await socket.Listener.AcceptAsync(ct).ConfigureAwait(false); }
         catch {
           permits.Release();
           throw;
@@ -90,7 +115,7 @@ internal static class AgentSocketRelay {
 
         VerboseLog.Write(VerboseEvent.AgentClientAccepted);
         var id = Interlocked.Increment(ref nextSession);
-        var session = RunTrackedSessionAsync(id, client, identity, connectBrokerAsync, active, permits, ct);
+        var session = RunTrackedSessionAsync(id, client, socket, active, permits, ct);
         active[id] = session;
       }
     }
@@ -102,11 +127,10 @@ internal static class AgentSocketRelay {
     }
   }
 
-  private static async Task RunTrackedSessionAsync(long id, Socket client, RelayIdentity identity,
-    Func<CancellationToken, Task<Stream>>? connectBrokerAsync, ConcurrentDictionary<long, Task> active,
-    SemaphoreSlim permits, CancellationToken ct) {
+  private static async Task RunTrackedSessionAsync(long id, Socket client, AgentSocket socket,
+    ConcurrentDictionary<long, Task> active, SemaphoreSlim permits, CancellationToken ct) {
     try {
-      await HandleClientAsync(client, identity, connectBrokerAsync, ct).ConfigureAwait(false);
+      await HandleClientAsync(client, socket, ct).ConfigureAwait(false);
     }
     finally {
       active.TryRemove(id, out var _);
@@ -123,7 +147,8 @@ internal static class AgentSocketRelay {
     }
   }
 
-  private static async Task PumpRawAsync(Stream local, Stream remote, CancellationToken ct) {
+  private static async Task PumpRawAsync(Stream local, BrokerSessionStream remote, bool announceEnd,
+    CancellationToken ct) {
     using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
     var localToRemote = CopyStreamAsync(local, remote, linked.Token);
     var remoteToLocal = CopyStreamAsync(remote, local, linked.Token);
@@ -133,6 +158,10 @@ internal static class AgentSocketRelay {
       await first.ConfigureAwait(false);
 
       if (first == localToRemote) {
+        if (announceEnd) {
+          await remote.FinishSendingAsync().ConfigureAwait(false);
+        }
+
         try { await remoteToLocal.WaitAsync(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false); }
         catch (Exception error) when (IsTeardownError(error)) { }
       }
@@ -169,8 +198,7 @@ internal static class AgentSocketRelay {
     }
   }
 
-  private static async Task HandleClientAsync(Socket client, RelayIdentity identity,
-    Func<CancellationToken, Task<Stream>>? connectBrokerAsync, CancellationToken ct) {
+  private static async Task HandleClientAsync(Socket client, AgentSocket socket, CancellationToken ct) {
     using (client) {
       // Startup checks connect and leave without sending anything; they need no broker session.
       if (client.Poll(0, SelectMode.SelectRead) &&
@@ -179,22 +207,21 @@ internal static class AgentSocketRelay {
       }
 
       try {
-        var broker = connectBrokerAsync is not null
-          ? await connectBrokerAsync(ct).ConfigureAwait(false)
-          : await ConnectBrokerViaVsockAsync(identity, ct).ConfigureAwait(false);
+        var broker = await socket.ConnectBrokerAsync(socket.Protocol, ct).ConfigureAwait(false);
         var session = new BrokerSessionStream(broker);
         await using var sessionScope = session.ConfigureAwait(false);
-        await RunSessionAsync(client, session, ct).ConfigureAwait(false);
+        await RunSessionAsync(client, session, socket.Protocol == RelayTls.SshAgentProtocol, ct).ConfigureAwait(false);
       }
       catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
       catch (Exception error) { PfwErrorReporter.Report(error, false); }
     }
   }
 
-  private static async Task RunSessionAsync(Socket client, BrokerSessionStream broker, CancellationToken ct) {
+  private static async Task RunSessionAsync(Socket client, BrokerSessionStream broker, bool announceEnd,
+    CancellationToken ct) {
     var local = new NetworkStream(client, false);
     await using var localScope = local.ConfigureAwait(false);
-    try { await PumpRawAsync(local, broker, ct).ConfigureAwait(false); }
+    try { await PumpRawAsync(local, broker, announceEnd, ct).ConfigureAwait(false); }
     catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException) {
       // Broker failures arrive coded, so only the local client can have left here.
     }
@@ -202,11 +229,11 @@ internal static class AgentSocketRelay {
     VerboseLog.Write(VerboseEvent.AgentSessionFinished);
   }
 
-  private static async Task<Stream> ConnectBrokerViaVsockAsync(RelayIdentity identity, CancellationToken ct) {
+  private static async Task<Stream> ConnectBrokerViaVsockAsync(RelayIdentity identity,
+    SslApplicationProtocol protocol, CancellationToken ct) {
     identity.EnsureReadyToConnect();
     using var clientCertificate = identity.LoadClientCertificate();
-    return await BrokerConnector.ConnectAsync(identity, clientCertificate, ct, RelayTls.GpgAgentExtraProtocol)
-      .ConfigureAwait(false);
+    return await BrokerConnector.ConnectAsync(identity, clientCertificate, ct, protocol).ConfigureAwait(false);
   }
 
   private static async Task CopyStreamAsync(Stream source, Stream destination, CancellationToken ct) {
@@ -223,5 +250,28 @@ internal static class AgentSocketRelay {
       }
     }
     finally { CryptographicOperations.ZeroMemory(buffer); }
+  }
+
+  /// <summary>A listening Unix socket and the broker protocol behind it. Disposing it removes the socket file.</summary>
+  private sealed class AgentSocket(
+    Socket listener,
+    string path,
+    SslApplicationProtocol protocol,
+    Func<SslApplicationProtocol, CancellationToken, Task<Stream>> connectBrokerAsync
+  ) : IDisposable {
+    public Socket Listener => listener;
+    public SslApplicationProtocol Protocol => protocol;
+    public Func<SslApplicationProtocol, CancellationToken, Task<Stream>> ConnectBrokerAsync => connectBrokerAsync;
+
+    public void Dispose() {
+      try {
+        if (File.Exists(path)) {
+          File.Delete(path);
+        }
+      }
+      catch (IOException) { }
+
+      listener.Dispose();
+    }
   }
 }

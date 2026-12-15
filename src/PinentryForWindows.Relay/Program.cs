@@ -145,19 +145,29 @@ static async Task<int> RunAgentAsync(string[] tail, CancellationToken ct) {
     return 2;
   }
 
+  var ssh = positional is ["run" or "start", ..] or ["service", "install", ..] &&
+            positional.Contains("--ssh", StringComparer.Ordinal);
+  if (ssh) {
+    positional = positional.Where(static value => !string.Equals(value, "--ssh", StringComparison.Ordinal)).ToArray();
+  }
+
   switch (positional) {
+    case var _ when positional.Any(static value => value.StartsWith("--", StringComparison.Ordinal)):
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw-relay agent --help");
+      return 2;
     case ["run"]:
     case ["run", var _]:
     {
       var socket = positional.Length == 2 ? positional[1] : AgentServiceManager.DefaultSocketPath();
-      await AgentSocketRelay.RunAsync(new RelayIdentity(relayDir), socket, ct).ConfigureAwait(false);
+      await AgentSocketRelay.RunAsync(new RelayIdentity(relayDir), socket,
+        ssh ? AgentServiceManager.SshSocketPathFor(socket) : null, ct).ConfigureAwait(false);
       return 0;
     }
     case ["start"]:
     case ["start", var _]:
     {
       var socket = positional.Length == 2 ? positional[1] : AgentServiceManager.DefaultSocketPath();
-      return await AgentServiceManager.StartAsync(new RelayIdentity(relayDir), relayDir, socket, ct)
+      return await AgentServiceManager.StartAsync(new RelayIdentity(relayDir), relayDir, socket, ssh, ct)
         .ConfigureAwait(false);
     }
     case ["stop"]:
@@ -168,7 +178,8 @@ static async Task<int> RunAgentAsync(string[] tail, CancellationToken ct) {
     case ["service", "install", var _]:
     {
       var socket = positional.Length == 3 ? positional[2] : AgentServiceManager.DefaultSocketPath();
-      return await AgentServiceManager.InstallSystemdServiceAsync(relayDir, socket, ct).ConfigureAwait(false);
+      return await AgentServiceManager.InstallSystemdServiceAsync(relayDir, socket, ssh, ct)
+        .ConfigureAwait(false);
     }
     case ["service", "uninstall"]:
       return await AgentServiceManager.UninstallSystemdServiceAsync(ct).ConfigureAwait(false);

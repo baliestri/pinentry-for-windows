@@ -61,12 +61,13 @@ internal static class RelayConfigureCommand {
 
     if (options.InstallService) {
       var socketPath = options.AgentSocketPath ?? AgentServiceManager.DefaultSocketPath();
-      _ = await AgentServiceManager.InstallSystemdServiceAsync(options.RelayDirectory, socketPath, ct)
+      _ = await AgentServiceManager.InstallSystemdServiceAsync(options.RelayDirectory, socketPath, options.Ssh, ct)
         .ConfigureAwait(false);
     }
     else if (options.StartAgent) {
       var socketPath = options.AgentSocketPath ?? AgentServiceManager.DefaultSocketPath();
-      _ = await AgentServiceManager.StartAsync(identity, options.RelayDirectory, socketPath, ct).ConfigureAwait(false);
+      return await AgentServiceManager.StartAsync(identity, options.RelayDirectory, socketPath, options.Ssh, ct)
+        .ConfigureAwait(false);
     }
 
     return 0;
@@ -122,6 +123,7 @@ internal static class RelayConfigureCommand {
         case "--replace-broker": options = options with { ReplaceBroker = true }; break;
         case "--install-service": options = options with { InstallService = true }; break;
         case "--start-agent": options = options with { StartAgent = true }; break;
+        case "--ssh": options = options with { Ssh = true }; break;
         case "--revoked-on-windows": options = options with { RevokedOnWindows = true }; break;
         case "--yes":
         case "-y": options = options with { AssumeYes = true }; break;
@@ -150,7 +152,7 @@ internal static class RelayConfigureCommand {
           return false;
       }
 
-    return true;
+    return !options.Ssh || options.StartAgent || options.InstallService;
   }
 
   private sealed record ConfigureOptions(
@@ -160,6 +162,7 @@ internal static class RelayConfigureCommand {
     bool ReplaceBroker = false,
     bool InstallService = false,
     bool StartAgent = false,
+    bool Ssh = false,
     bool RevokedOnWindows = false,
     bool AssumeYes = false,
     string? BrokerCertificatePath = null,

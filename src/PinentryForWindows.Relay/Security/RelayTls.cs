@@ -13,6 +13,7 @@ namespace PinentryForWindows.Relay.Security;
 [SupportedOSPlatform("linux")]
 internal static class RelayTls {
   public readonly static SslApplicationProtocol GpgAgentExtraProtocol = new("pfw-gpg-agent-extra/1");
+  public readonly static SslApplicationProtocol SshAgentProtocol = new("pfw-ssh-agent/1");
 
   public static async Task<SslStream> AuthenticateAsync(Stream transport, RelayIdentity identity,
     X509Certificate2 clientCertificate, CancellationToken ct, SslApplicationProtocol? applicationProtocol = null) {
@@ -44,7 +45,7 @@ internal static class RelayTls {
       await stream.AuthenticateAsClientAsync(options, ct).ConfigureAwait(false);
       if (applicationProtocol is not null &&
           stream.NegotiatedApplicationProtocol != applicationProtocol.Value) {
-        throw new PfwException(PfwErrorCode.AgentForwardingDisabled);
+        throw new PfwException(RefusedProtocolCode(applicationProtocol.Value));
       }
 
       return stream;
@@ -57,9 +58,13 @@ internal static class RelayTls {
 
       // The broker refuses a protocol it does not serve before presenting its certificate. .NET does not expose that
       // alert reliably, so a requested protocol and no certificate identify it.
-      var protocolRefused = applicationProtocol is not null && !certificateReceived;
-      throw new PfwException(pinRejected ? PfwErrorCode.BrokerMismatch :
-        protocolRefused ? PfwErrorCode.AgentForwardingDisabled : PfwErrorCode.TlsHandshakeFailed, null, error);
+      var code = applicationProtocol is not null && !certificateReceived
+        ? RefusedProtocolCode(applicationProtocol.Value)
+        : PfwErrorCode.TlsHandshakeFailed;
+      throw new PfwException(pinRejected ? PfwErrorCode.BrokerMismatch : code, null, error);
     }
   }
+
+  private static PfwErrorCode RefusedProtocolCode(SslApplicationProtocol protocol)
+    => protocol == SshAgentProtocol ? PfwErrorCode.SshForwardingDisabled : PfwErrorCode.AgentForwardingDisabled;
 }

@@ -84,7 +84,7 @@ internal static class RelayCliConsole {
       ("[darkorange]doctor[/]", "Check identity, permissions, GnuPG, and agent relay"),
       ("[darkorange]configure[/]", "Guided setup or teardown for WSL2 pinentry and agent relay"),
       ("[darkorange]identity[/]", "Manage the Linux TLS client identity and broker pin"),
-      ("[darkorange]agent[/]", "Expose Windows S.gpg-agent.extra on a 0600 Unix socket")
+      ("[darkorange]agent[/]", "Expose the Windows gpg-agent and SSH agent on 0600 Unix sockets")
     ]);
 
     console.MarkupLine("See '[darkorange]pfw-relay <command> --help[/]' for more information on a specific command.");
@@ -112,6 +112,7 @@ internal static class RelayCliConsole {
           ("[darkorange]--start-agent[/]", "Start the background S.gpg-agent.extra relay"),
           ("[darkorange]--agent-socket[/] [yellow]<PATH>[/]", "Override the agent Unix socket path"),
           ("[darkorange]--install-service[/]", "Install systemd --user pfw-agent-relay.service"),
+          ("[darkorange]--ssh[/]", "Also expose the Windows SSH agent (with --start-agent or --install-service)"),
           ("[darkorange]--undo[/]", "Undo WSL configuration (add --revoked-on-windows to delete identity)"),
           ("[darkorange]-y, --yes[/]", "Confirm prompts automatically")
         ]);
@@ -129,26 +130,31 @@ internal static class RelayCliConsole {
         ]);
         return true;
       case "agent":
-        console.MarkupLine(
-          "[bold #6D0561]Usage:[/] [darkorange]pfw-relay agent[/] [yellow]<SUBCOMMAND>[/] [yellow][[OPTIONS]][/]");
-        console.WriteLine();
-        WriteList(console, "Subcommands:", [
-          ("[darkorange]run[/] [yellow][[<SOCKET>]][/]",
-            "Run the S.gpg-agent.extra Unix socket relay in the foreground"),
-          ("[darkorange]start[/] [yellow][[<SOCKET>]][/]", "Start the agent socket relay in the background"),
-          ("[darkorange]stop[/]", "Stop the background agent relay cleanly (SIGTERM)"),
-          ("[darkorange]status[/]", "Check if the background agent relay is running"),
-          ("[darkorange]service install[/] [yellow][[<SOCKET>]][/]",
-            "Install systemd --user unit pfw-agent-relay.service"),
-          ("[darkorange]service uninstall[/]", "Disable and remove pfw-agent-relay.service")
-        ]);
-        WriteList(console, "Options:", [
-          ("[darkorange]--dir[/] [yellow]<DIR>[/]", "Override the default relay directory")
-        ]);
+        WriteAgentHelp(console);
         return true;
       default:
         return false;
     }
+  }
+
+  private static void WriteAgentHelp(IAnsiConsole console) {
+    console.MarkupLine(
+      "[bold #6D0561]Usage:[/] [darkorange]pfw-relay agent[/] [yellow]<SUBCOMMAND>[/] [yellow][[OPTIONS]][/]");
+    console.WriteLine();
+    WriteList(console, "Subcommands:", [
+      ("[darkorange]run[/] [yellow][[<SOCKET>]][/]",
+        "Run the S.gpg-agent.extra Unix socket relay in the foreground"),
+      ("[darkorange]start[/] [yellow][[<SOCKET>]][/]", "Start the agent socket relay in the background"),
+      ("[darkorange]stop[/]", "Stop the background agent relay cleanly (SIGTERM)"),
+      ("[darkorange]status[/]", "Check if the background agent relay is running"),
+      ("[darkorange]service install[/] [yellow][[<SOCKET>]][/]",
+        "Install systemd --user unit pfw-agent-relay.service"),
+      ("[darkorange]service uninstall[/]", "Disable and remove pfw-agent-relay.service")
+    ]);
+    WriteList(console, "Options:", [
+      ("[darkorange]--ssh[/]", "Also serve the Windows SSH agent on S.ssh-agent (run, start, service install)"),
+      ("[darkorange]--dir[/] [yellow]<DIR>[/]", "Override the default relay directory")
+    ]);
   }
 
   public static bool Confirm(string prompt, bool defaultValue, bool assumeYes) {

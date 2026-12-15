@@ -30,7 +30,11 @@ internal static partial class AgentServiceManager {
     return $"/tmp/pfw-{effectiveUid}/S.gpg-agent";
   }
 
-  public static async Task<int> StartAsync(RelayIdentity identity, string relayDirectory, string socketPath,
+  /// <summary>The SSH agent socket lives next to the gpg-agent one.</summary>
+  public static string SshSocketPathFor(string socketPath)
+    => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(socketPath)) ?? "/", "S.ssh-agent");
+
+  public static async Task<int> StartAsync(RelayIdentity identity, string relayDirectory, string socketPath, bool ssh,
     CancellationToken ct) {
     var fullRelayDir = Path.GetFullPath(relayDirectory);
     var fullSocketPath = Path.GetFullPath(socketPath);
@@ -38,10 +42,40 @@ internal static partial class AgentServiceManager {
     identity.EnsureCurrent();
 
     if (TryGetRunning(fullRelayDir, out var running)) {
-      Console.WriteLine($"Agent relay is already running (PID {running.Pid}, socket {running.SocketPath}).");
-      return 0;
+      Console.WriteLine($"Agent relay is already running ({running.Describe()}).");
+      if (!ssh ||
+          running.SshSocketPath is not null) {
+        return 0;
+      }
+
+      Console.WriteLine("It does not serve the SSH agent; run pfw-relay agent stop, then start it again with --ssh.");
+      return 1;
     }
 
+    var record = await LaunchAsync(fullRelayDir, fullSocketPath, ssh ? SshSocketPathFor(fullSocketPath) : null, ct)
+      .ConfigureAwait(false);
+    Console.WriteLine($"Agent relay started ({record.Describe()}).");
+    WriteSshHint(record.SshSocketPath);
+    if (!identity.IsBrokerPinned) {
+      // The relay picks the pin up on the next connection, so starting before pairing stays possible.
+      PfwErrorReporter.Report(PfwErrorCode.BrokerNotPinned,
+        "the relay is running, but connections will fail until a broker certificate is pinned");
+    }
+
+    return 0;
+  }
+
+  private static void WriteSshHint(string? sshSocketPath) {
+    if (sshSocketPath is null) {
+      return;
+    }
+
+    Console.WriteLine("To use the Windows SSH keys, add this line to your shell profile:");
+    Console.WriteLine($"  export SSH_AUTH_SOCK=\"{sshSocketPath}\"");
+  }
+
+  private static async Task<AgentPidRecord> LaunchAsync(string fullRelayDir, string fullSocketPath,
+    string? sshSocketPath, CancellationToken ct) {
     // A caller that captures the output waits until every copy of its pipes is closed, so the background process must
     // not keep them. A terminal or a log file stays attached: later connection errors are still worth seeing there.
     var detachErrors = IsPipe("/proc/self/fd/2");
@@ -56,11 +90,16 @@ internal static partial class AgentServiceManager {
     start.ArgumentList.Add(fullSocketPath);
     start.ArgumentList.Add("--dir");
     start.ArgumentList.Add(fullRelayDir);
+    if (sshSocketPath is not null) {
+      start.ArgumentList.Add("--ssh");
+    }
 
     using var process = Process.Start(start) ?? throw new PfwException(PfwErrorCode.AgentRelayStartFailed);
-    WritePidRecord(fullRelayDir, new AgentPidRecord(process.Id, fullSocketPath));
+    var record = new AgentPidRecord(process.Id, fullSocketPath, sshSocketPath);
+    WritePidRecord(fullRelayDir, record);
 
-    var ready = await WaitForSocketReadyAsync(process, fullSocketPath, ct).ConfigureAwait(false);
+    // The SSH socket is opened last, so it is the one that tells when the relay is ready.
+    var ready = await WaitForSocketReadyAsync(process, sshSocketPath ?? fullSocketPath, ct).ConfigureAwait(false);
     if (!ready) {
       DeletePidFile(fullRelayDir);
       if (detachErrors &&
@@ -75,14 +114,7 @@ internal static partial class AgentServiceManager {
         : "the background process did not open its socket within 3 seconds");
     }
 
-    Console.WriteLine($"Agent relay started (PID {process.Id}, socket {fullSocketPath}).");
-    if (!identity.IsBrokerPinned) {
-      // The relay picks the pin up on the next connection, so starting before pairing stays possible.
-      PfwErrorReporter.Report(PfwErrorCode.BrokerNotPinned,
-        "the relay is running, but connections will fail until a broker certificate is pinned");
-    }
-
-    return 0;
+    return record;
   }
 
   private static bool IsPipe(string descriptorPath) {
@@ -124,7 +156,7 @@ internal static partial class AgentServiceManager {
   public static int Status(string relayDirectory) {
     var fullRelayDir = Path.GetFullPath(relayDirectory);
     if (TryGetRunning(fullRelayDir, out var running)) {
-      Console.WriteLine($"Agent relay running (PID {running.Pid}, socket {running.SocketPath}).");
+      Console.WriteLine($"Agent relay running ({running.Describe()}).");
       return 0;
     }
 
@@ -133,7 +165,7 @@ internal static partial class AgentServiceManager {
     return 1;
   }
 
-  public static async Task<int> InstallSystemdServiceAsync(string relayDirectory, string socketPath,
+  public static async Task<int> InstallSystemdServiceAsync(string relayDirectory, string socketPath, bool ssh,
     CancellationToken ct) {
     var fullRelayDir = Path.GetFullPath(relayDirectory);
     var fullSocketPath = Path.GetFullPath(socketPath);
@@ -145,8 +177,8 @@ internal static partial class AgentServiceManager {
                         throw new PfwException(PfwErrorCode.FileAccessFailed,
                           "the systemd user unit directory could not be determined");
     Directory.CreateDirectory(unitDirectory);
-    await File.WriteAllTextAsync(unitPath, FormatSystemdUnit(executable, fullSocketPath, fullRelayDir), Encoding.UTF8,
-      ct).ConfigureAwait(false);
+    await File.WriteAllTextAsync(unitPath, FormatSystemdUnit(executable, fullSocketPath, fullRelayDir, ssh),
+      Encoding.UTF8, ct).ConfigureAwait(false);
 
     // An installed service may still run with the previous options, and 'enable --now' leaves a running one alone.
     if (Directory.Exists("/run/systemd/system") &&
@@ -154,12 +186,14 @@ internal static partial class AgentServiceManager {
         await TryRunSystemctlAsync(ct, "--user", "enable", SERVICE_NAME).ConfigureAwait(false) &&
         await TryRunSystemctlAsync(ct, "--user", "restart", SERVICE_NAME).ConfigureAwait(false)) {
       Console.WriteLine($"Installed and started systemd user service: {unitPath}");
-      return 0;
+    }
+    else {
+      Console.WriteLine($"Wrote systemd user service: {unitPath}");
+      Console.WriteLine("Enable it once systemd is active with:");
+      Console.WriteLine($"  systemctl --user daemon-reload && systemctl --user enable --now {SERVICE_NAME}");
     }
 
-    Console.WriteLine($"Wrote systemd user service: {unitPath}");
-    Console.WriteLine("Enable it once systemd is active with:");
-    Console.WriteLine($"  systemctl --user daemon-reload && systemctl --user enable --now {SERVICE_NAME}");
+    WriteSshHint(ssh ? SshSocketPathFor(fullSocketPath) : null);
     return 0;
   }
 
@@ -181,12 +215,12 @@ internal static partial class AgentServiceManager {
     return 0;
   }
 
-  internal static string FormatSystemdUnit(string executablePath, string socketPath, string relayDirectory) {
+  internal static string FormatSystemdUnit(string executablePath, string socketPath, string relayDirectory, bool ssh) {
     var exec = $"{QuoteSystemdArg(executablePath)} agent run {QuoteSystemdArg(socketPath)} " +
-               $"--dir {QuoteSystemdArg(relayDirectory)}";
+               $"--dir {QuoteSystemdArg(relayDirectory)}{(ssh ? " --ssh" : string.Empty)}";
     return string.Join('\n',
       "[Unit]",
-      "Description=Pinentry for Windows WSL2 gpg-agent extra-socket relay",
+      "Description=Pinentry for Windows WSL2 agent relay",
       "After=default.target",
       string.Empty,
       "[Service]",
@@ -201,7 +235,7 @@ internal static partial class AgentServiceManager {
   }
 
   internal static string SerializePidRecord(AgentPidRecord record)
-    => string.Create(CultureInfo.InvariantCulture, $"{record.Pid}\n{record.SocketPath}\n");
+    => string.Create(CultureInfo.InvariantCulture, $"{record.Pid}\n{record.SocketPath}\n{record.SshSocketPath}\n");
 
   internal static bool TryParsePidRecord(string content, out AgentPidRecord record) {
     var lines = content.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
@@ -209,7 +243,7 @@ internal static partial class AgentServiceManager {
         int.TryParse(lines[0], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) &&
         pid > 0 &&
         !string.IsNullOrWhiteSpace(lines[1])) {
-      record = new AgentPidRecord(pid, lines[1]);
+      record = new AgentPidRecord(pid, lines[1], lines.Length >= 3 ? lines[2] : null);
       return true;
     }
 
@@ -358,5 +392,10 @@ internal static partial class AgentServiceManager {
   [LibraryImport("libc", EntryPoint = "getuid")]
   private static partial uint NativeGetUid();
 
-  internal readonly record struct AgentPidRecord(int Pid, string SocketPath);
+  internal readonly record struct AgentPidRecord(int Pid, string SocketPath, string? SshSocketPath = null) {
+    public string Describe() {
+      var ssh = SshSocketPath is null ? string.Empty : $", SSH socket {SshSocketPath}";
+      return string.Create(CultureInfo.InvariantCulture, $"PID {Pid}, socket {SocketPath}{ssh}");
+    }
+  }
 }

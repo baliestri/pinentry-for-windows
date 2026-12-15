@@ -57,7 +57,7 @@ public sealed class AgentSocketRelayTests {
       var echoTask = RunMockBrokerAsync(echoListener, ct);
 
       using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-      var relayTask = AgentSocketRelay.RunAsync(identity, socketPath, stop.Token, async token =>
+      var relayTask = AgentSocketRelay.RunAsync(identity, socketPath, null, stop.Token, async (_, token) =>
       {
         var tcp = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         await tcp.ConnectAsync(IPAddress.Loopback, echoPort, token).ConfigureAwait(false);
@@ -94,7 +94,7 @@ public sealed class AgentSocketRelayTests {
 
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(socketPath));
         await PfwAssert.ThrowsAsync(PfwErrorCode.SocketInUse, () =>
-          AgentSocketRelay.RunAsync(identity, socketPath, ct)).ConfigureAwait(false);
+          AgentSocketRelay.RunAsync(identity, socketPath, null, ct)).ConfigureAwait(false);
 
         var stream = new NetworkStream(client, false);
         await using var streamScope = stream.ConfigureAwait(false);

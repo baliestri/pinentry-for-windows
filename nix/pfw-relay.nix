@@ -47,7 +47,7 @@ buildDotnetModule {
   ];
 
   meta = with lib; {
-    description = "WSL2 relay for Pinentry for Windows (Assuan pinentry and S.gpg-agent.extra bridge)";
+    description = "WSL2 relay for Pinentry for Windows (Assuan pinentry, S.gpg-agent.extra and SSH agent bridge)";
     homepage = "https://github.com/baliestri/pinentry-for-windows";
     license = licenses.zlib;
     platforms = [

@@ -196,7 +196,7 @@ internal static class RelayDoctorCommand {
   private static void AddAgentRelayChecks(List<DoctorCheck> checks, string relayDir) {
     if (AgentServiceManager.TryGetRunning(relayDir, out var running)) {
       checks.Add(new DoctorCheck("AGENT RELAY", "daemon", DoctorSeverity.Ok,
-        $"running (PID {running.Pid}, socket {running.SocketPath})"));
+        $"running ({running.Describe()})"));
     }
     else if (AgentServiceManager.HasStalePidFile(relayDir)) {
       checks.Add(new DoctorCheck("AGENT RELAY", "daemon", DoctorSeverity.Warn,
@@ -213,7 +213,12 @@ internal static class RelayDoctorCommand {
         "stopped (optional; start with: pfw-relay agent start)"));
     }
 
-    checks.Add(ServiceCheck(AgentServiceManager.TryReadSystemdUnit(), RelayExecutable.TryGetPath()));
+    var unit = AgentServiceManager.TryReadSystemdUnit();
+    checks.Add(ServiceCheck(unit, RelayExecutable.TryGetPath()));
+
+    var sshSocket = running.SshSocketPath ??
+                    AgentServiceManager.SshSocketPathFor(AgentServiceManager.DefaultSocketPath());
+    checks.Add(SshCheck(sshSocket, File.Exists(sshSocket), Environment.GetEnvironmentVariable("SSH_AUTH_SOCK")));
   }
 
   internal static DoctorCheck ServiceCheck(string? unit, string? executable) {
@@ -224,7 +229,20 @@ internal static class RelayDoctorCommand {
     return executable is null || AgentServiceManager.UnitStarts(unit, executable)
       ? new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Ok, "pfw-agent-relay.service installed")
       : new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Warn,
-        "pfw-agent-relay.service starts another pfw-relay; run pfw-relay agent service install again");
+        "pfw-agent-relay.service starts another pfw-relay; run pfw-relay agent service install again, " +
+        "with --ssh if you use it");
+  }
+
+  internal static DoctorCheck SshCheck(string socketPath, bool socketExists, string? sshAuthSock) {
+    if (!socketExists) {
+      return new DoctorCheck("AGENT RELAY", "ssh-agent", DoctorSeverity.Info,
+        "not served (optional; start with: pfw-relay agent start --ssh)");
+    }
+
+    return string.Equals(sshAuthSock, socketPath, StringComparison.Ordinal)
+      ? new DoctorCheck("AGENT RELAY", "ssh-agent", DoctorSeverity.Ok, $"SSH_AUTH_SOCK points to {socketPath}")
+      : new DoctorCheck("AGENT RELAY", "ssh-agent", DoctorSeverity.Warn,
+        $"served, but SSH_AUTH_SOCK does not point to it; run: export SSH_AUTH_SOCK=\"{socketPath}\"");
   }
 
   internal static async Task<string?> TryResolveGpgHomeAsync(CancellationToken ct) {

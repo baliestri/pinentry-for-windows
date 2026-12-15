@@ -50,14 +50,28 @@ public sealed class AgentServiceManagerTests {
 
     Assert.True(AgentServiceManager.TryParsePidRecord(serialized, out var parsed));
     Assert.Equal(record, parsed);
+
+    var withSsh = record with { SshSocketPath = AgentServiceManager.SshSocketPathFor(record.SocketPath) };
+    Assert.Equal("/run/user/1000/pfw/S.ssh-agent", withSsh.SshSocketPath);
+    Assert.True(AgentServiceManager.TryParsePidRecord(AgentServiceManager.SerializePidRecord(withSsh), out parsed));
+    Assert.Equal(withSsh, parsed);
     Assert.False(AgentServiceManager.TryParsePidRecord("invalid\n", out var _));
 
     var unit = AgentServiceManager.FormatSystemdUnit("/home/user/.local/bin/pfw-relay",
-      "/run/user/1000/pfw/S.gpg-agent", "/home/user/.config/PinentryForWindows/relay");
+      "/run/user/1000/pfw/S.gpg-agent", "/home/user/.config/PinentryForWindows/relay", false);
+    Assert.DoesNotContain("--ssh", unit, StringComparison.Ordinal);
+    Assert.Contains("/relay\" --ssh\n", AgentServiceManager.FormatSystemdUnit("/home/user/.local/bin/pfw-relay",
+        "/run/user/1000/pfw/S.gpg-agent", "/home/user/.config/PinentryForWindows/relay", true),
+      StringComparison.Ordinal);
     Assert.Equal(RelayDoctorCommand.DoctorSeverity.Ok,
       RelayDoctorCommand.ServiceCheck(unit, "/home/user/.local/bin/pfw-relay").Severity);
     Assert.Equal(RelayDoctorCommand.DoctorSeverity.Warn,
       RelayDoctorCommand.ServiceCheck(unit, "/home/user/.nix-profile/bin/pfw-relay").Severity);
+
+    const string SOCKET = "/run/user/1000/pfw/S.ssh-agent";
+    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Info, RelayDoctorCommand.SshCheck(SOCKET, false, SOCKET).Severity);
+    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Ok, RelayDoctorCommand.SshCheck(SOCKET, true, SOCKET).Severity);
+    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Warn, RelayDoctorCommand.SshCheck(SOCKET, true, null).Severity);
     Assert.Contains(
       "ExecStart=\"/home/user/.local/bin/pfw-relay\" agent run \"/run/user/1000/pfw/S.gpg-agent\" --dir \"/home/user/.config/PinentryForWindows/relay\"",
       unit, StringComparison.Ordinal);

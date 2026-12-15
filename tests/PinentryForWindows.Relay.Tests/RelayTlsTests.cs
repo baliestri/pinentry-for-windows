@@ -29,8 +29,17 @@ public sealed class RelayTlsTests {
     }
   }
 
+  [Fact]
+  public async Task Pinned_broker_without_the_ssh_protocol_is_reported_as_ssh_forwarding_disabled() {
+    if (OperatingSystem.IsLinux()) {
+      await VerifyAsync(true, RelayTls.GpgAgentExtraProtocol, PfwErrorCode.SshForwardingDisabled,
+        RelayTls.SshAgentProtocol);
+    }
+  }
+
   [SupportedOSPlatform("linux")]
-  private static async Task VerifyAsync(bool pinPresented, SslApplicationProtocol offered, PfwErrorCode expected) {
+  private static async Task VerifyAsync(bool pinPresented, SslApplicationProtocol offered, PfwErrorCode expected,
+    SslApplicationProtocol? requested = null) {
     var ct = TestContext.Current.CancellationToken;
     var directory = Directory.CreateTempSubdirectory("pfw-relay-tls-").FullName;
     try {
@@ -50,7 +59,7 @@ public sealed class RelayTlsTests {
       await tcp.ConnectAsync((IPEndPoint)listener.LocalEndpoint, ct).ConfigureAwait(false);
       using var client = identity.LoadClientCertificate();
       await PfwAssert.ThrowsAsync(expected, () => RelayTls.AuthenticateAsync(tcp.GetStream(), identity, client, ct,
-        RelayTls.GpgAgentExtraProtocol)).ConfigureAwait(false);
+        requested ?? RelayTls.GpgAgentExtraProtocol)).ConfigureAwait(false);
       _ = await Record.ExceptionAsync(() => server).ConfigureAwait(false);
     }
     finally { Directory.Delete(directory, true); }
