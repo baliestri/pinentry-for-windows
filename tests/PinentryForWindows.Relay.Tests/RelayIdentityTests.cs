@@ -4,7 +4,9 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using PinentryForWindows.Errors;
 using PinentryForWindows.Relay.Security;
+using PinentryForWindows.Tests.Shared;
 
 namespace PinentryForWindows.Relay.Tests;
 
@@ -70,8 +72,10 @@ public sealed class RelayIdentityTests {
   [SupportedOSPlatform("linux")]
   private static void VerifyRenewal(string directory) {
     var identity = new RelayIdentity(directory);
-    Assert.Throws<InvalidOperationException>(identity.Renew);
+    PfwAssert.Throws(PfwErrorCode.RelayIdentityMissing, identity.Renew);
     identity.Create();
+    PfwAssert.Throws(PfwErrorCode.RelayIdentityExists, identity.Create);
+    PfwAssert.Throws(PfwErrorCode.BrokerNotPinned, identity.EnsureReadyToConnect);
     using var trusted = CreateBroker();
     using var renewedBroker = CreateBroker();
     var trustedPath = Path.Combine(directory, "server.cer");
@@ -79,6 +83,7 @@ public sealed class RelayIdentityTests {
     File.WriteAllBytes(trustedPath, trusted.Export(X509ContentType.Cert));
     File.WriteAllBytes(renewedBrokerPath, renewedBroker.Export(X509ContentType.Cert));
     identity.TrustBroker(trustedPath);
+    identity.EnsureReadyToConnect();
 
     // Renewal replaces the client identity, keeps it private and keeps the broker pin.
     var previousCertificate = File.ReadAllBytes(identity.PublicCertificatePath);
@@ -92,7 +97,7 @@ public sealed class RelayIdentityTests {
     Assert.Empty(Directory.EnumerateFiles(directory, "*.new"));
 
     // A renewed broker is only accepted through an explicit replacement.
-    Assert.Throws<InvalidOperationException>(() => identity.TrustBroker(renewedBrokerPath));
+    PfwAssert.Throws(PfwErrorCode.AnotherBrokerPinned, () => identity.TrustBroker(renewedBrokerPath));
     identity.TrustBroker(renewedBrokerPath, true);
     Assert.True(identity.IsTrustedBroker(renewedBroker));
     Assert.False(identity.IsTrustedBroker(trusted));

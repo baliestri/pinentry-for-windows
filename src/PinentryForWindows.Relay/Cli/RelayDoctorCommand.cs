@@ -7,9 +7,11 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using PinentryForWindows.Errors;
 using PinentryForWindows.Relay.Relay;
 using PinentryForWindows.Relay.Security;
 using Spectre.Console;
+using static PinentryForWindows.Cli.CliTheme;
 
 namespace PinentryForWindows.Relay.Cli;
 
@@ -31,7 +33,7 @@ internal static class RelayDoctorCommand {
     if (applied) {
       console.WriteLine();
       checks = await RunChecksWithStatusAsync(console, productVersion, relayDirectory, ct).ConfigureAwait(false);
-      console.MarkupLine("[bold #6D0561]AFTER FIXES[/]");
+      console.MarkupLine($"[{ACCENT}]AFTER FIXES[/]");
       console.WriteLine();
       RenderReport(console, checks);
     }
@@ -48,7 +50,7 @@ internal static class RelayDoctorCommand {
     List<DoctorCheck> checks = [];
     await console.Status()
       .Spinner(Spinner.Known.Dots)
-      .SpinnerStyle(Style.Parse("#6D0561"))
+      .SpinnerStyle(Style.Parse(ACCENT))
       .StartAsync("Checking environment...", async ctx =>
       {
         checks = await CollectChecksAsync(productVersion, relayDirectory, status => ctx.Status(status), ct)
@@ -63,7 +65,7 @@ internal static class RelayDoctorCommand {
     reportStatus?.Invoke("Checking environment...");
     var checks = new List<DoctorCheck> {
       new("ENVIRONMENT", "executable", DoctorSeverity.Ok,
-        $"{productVersion} ({Environment.ProcessPath ?? "unknown"})")
+        $"{productVersion} ({RelayExecutable.TryGetPath() ?? "unknown"})")
     };
 
     reportStatus?.Invoke("Checking relay identity and certificates...");
@@ -79,7 +81,7 @@ internal static class RelayDoctorCommand {
     if (string.Equals(relayDir, "/mnt", StringComparison.Ordinal) ||
         relayDir.StartsWith("/mnt/", StringComparison.Ordinal)) {
       checks.Add(new DoctorCheck("RELAY IDENTITY", "directory", DoctorSeverity.Fail,
-        "must live on the Linux filesystem, not under /mnt/"));
+        "must live on the Linux filesystem, not under /mnt/", Code: PfwErrorCode.RelayPermissionsTooBroad));
       return;
     }
 
@@ -93,7 +95,7 @@ internal static class RelayDoctorCommand {
         {
           identity.Create();
           return Task.CompletedTask;
-        }));
+        }, PfwErrorCode.RelayIdentityMissing));
       return;
     }
 
@@ -114,9 +116,10 @@ internal static class RelayDoctorCommand {
           File.SetUnixFileMode(relayDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
           File.SetUnixFileMode(identity.PrivateKeyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
           return Task.CompletedTask;
-        }));
+        },
+      keyModeOk && dirModeOk ? null : PfwErrorCode.RelayPermissionsTooBroad));
 
-    AddCertCheck(checks, "client certificate", identity.PublicCertificatePath,
+    AddCertCheck(checks, "client certificate", identity.PublicCertificatePath, PfwErrorCode.RelayCertificateExpired,
       "Renew expired client certificate",
       _ =>
       {
@@ -126,15 +129,15 @@ internal static class RelayDoctorCommand {
 
     var brokerCertPath = Path.Combine(relayDir, "broker.cer");
     if (File.Exists(brokerCertPath)) {
-      AddCertCheck(checks, "pinned broker certificate", brokerCertPath);
+      AddCertCheck(checks, "pinned broker certificate", brokerCertPath, PfwErrorCode.PinnedBrokerExpired);
     }
     else {
       checks.Add(new DoctorCheck("RELAY IDENTITY", "pinned broker certificate", DoctorSeverity.Warn,
-        "not pinned yet (run: pfw-relay identity trust-broker <broker.cer>)"));
+        "not pinned yet (run: pfw-relay identity trust-broker <broker.cer>)", Code: PfwErrorCode.BrokerNotPinned));
     }
   }
 
-  private static void AddCertCheck(List<DoctorCheck> checks, string name, string certPath,
+  private static void AddCertCheck(List<DoctorCheck> checks, string name, string certPath, PfwErrorCode expiredCode,
     string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null) {
     try {
       using var cert = X509CertificateLoader.LoadCertificateFromFile(certPath);
@@ -143,7 +146,7 @@ internal static class RelayDoctorCommand {
       var date = expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
       if (expiry <= now) {
         checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Fail, $"expired on {date}",
-          expiredFixDescription, expiredFix));
+          expiredFixDescription, expiredFix, expiredCode));
       }
       else if (expiry <= now.AddDays(30)) {
         checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Warn, $"expires on {date}"));
@@ -152,20 +155,22 @@ internal static class RelayDoctorCommand {
         checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Ok, $"valid until {date}"));
       }
     }
-    catch (Exception error) when (error is IOException or CryptographicException) {
-      checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Fail, "certificate file could not be read"));
+    catch (Exception error) when (error is IOException or CryptographicException or UnauthorizedAccessException) {
+      checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Fail, "certificate file could not be read",
+        Code: PfwErrorCode.CertificateUnreadable));
     }
   }
 
   private static async Task AddGnuPgCheckAsync(List<DoctorCheck> checks, string relayDir, CancellationToken ct) {
     var homeDir = await TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
     if (homeDir is null) {
-      checks.Add(new DoctorCheck("WSL GNUPG", "gpgconf", DoctorSeverity.Warn, "not found in PATH"));
+      checks.Add(new DoctorCheck("WSL GNUPG", "gpgconf", DoctorSeverity.Warn, "not found in PATH",
+        Code: PfwErrorCode.GpgConfNotFound));
       return;
     }
 
     var configPath = Path.Combine(homeDir, "gpg-agent.conf");
-    var executable = Environment.ProcessPath ?? string.Empty;
+    var executable = RelayExecutable.TryGetPath() ?? string.Empty;
     string? configured = null;
     if (File.Exists(configPath)) {
       var lines = await File.ReadAllLinesAsync(configPath, ct).ConfigureAwait(false);
@@ -192,7 +197,7 @@ internal static class RelayDoctorCommand {
   private static void AddAgentRelayChecks(List<DoctorCheck> checks, string relayDir) {
     if (AgentServiceManager.TryGetRunning(relayDir, out var running)) {
       checks.Add(new DoctorCheck("AGENT RELAY", "daemon", DoctorSeverity.Ok,
-        $"running (PID {running.Pid}, socket {running.SocketPath})"));
+        $"running ({running.Describe()})"));
     }
     else if (AgentServiceManager.HasStalePidFile(relayDir)) {
       checks.Add(new DoctorCheck("AGENT RELAY", "daemon", DoctorSeverity.Warn,
@@ -209,9 +214,36 @@ internal static class RelayDoctorCommand {
         "stopped (optional; start with: pfw-relay agent start)"));
     }
 
-    checks.Add(new DoctorCheck("AGENT RELAY", "systemd --user",
-      AgentServiceManager.SystemdUnitExists() ? DoctorSeverity.Ok : DoctorSeverity.Info,
-      AgentServiceManager.SystemdUnitExists() ? "pfw-agent-relay.service installed" : "not installed (optional)"));
+    var unit = AgentServiceManager.TryReadSystemdUnit();
+    checks.Add(ServiceCheck(unit, RelayExecutable.TryGetPath()));
+
+    var sshSocket = running.SshSocketPath ??
+                    AgentServiceManager.SshSocketPathFor(AgentServiceManager.DefaultSocketPath());
+    checks.Add(SshCheck(sshSocket, File.Exists(sshSocket), Environment.GetEnvironmentVariable("SSH_AUTH_SOCK")));
+  }
+
+  internal static DoctorCheck ServiceCheck(string? unit, string? executable) {
+    if (unit is null) {
+      return new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Info, "not installed (optional)");
+    }
+
+    return executable is null || AgentServiceManager.UnitStarts(unit, executable)
+      ? new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Ok, "pfw-agent-relay.service installed")
+      : new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Warn,
+        "pfw-agent-relay.service starts another pfw-relay; run pfw-relay agent service install again, " +
+        "with --ssh if you use it");
+  }
+
+  internal static DoctorCheck SshCheck(string socketPath, bool socketExists, string? sshAuthSock) {
+    if (!socketExists) {
+      return new DoctorCheck("AGENT RELAY", "ssh-agent", DoctorSeverity.Info,
+        "not served (optional; start with: pfw-relay agent start --ssh)");
+    }
+
+    return string.Equals(sshAuthSock, socketPath, StringComparison.Ordinal)
+      ? new DoctorCheck("AGENT RELAY", "ssh-agent", DoctorSeverity.Ok, $"SSH_AUTH_SOCK points to {socketPath}")
+      : new DoctorCheck("AGENT RELAY", "ssh-agent", DoctorSeverity.Warn,
+        $"served, but SSH_AUTH_SOCK does not point to it; run: export SSH_AUTH_SOCK=\"{socketPath}\"");
   }
 
   internal static async Task<string?> TryResolveGpgHomeAsync(CancellationToken ct) {
@@ -322,10 +354,10 @@ internal static class RelayDoctorCommand {
 
   private static DoctorCheck[] PromptFixSelection(DoctorCheck[] fixable) {
     var prompt = new MultiSelectionPrompt<DoctorCheck>()
-      .Title("[bold #6D0561]Select fixes to apply:[/]")
+      .Title($"[{ACCENT}]Select fixes to apply:[/]")
       .NotRequired()
-      .InstructionsText("[dim](Press [#6D0561]<space>[/] to toggle, [green]<enter>[/] to confirm)[/]")
-      .HighlightStyle(Style.Parse("#6D0561"))
+      .InstructionsText($"[dim](Press [{ACCENT}]<space>[/] to toggle, [green]<enter>[/] to confirm)[/]")
+      .HighlightStyle(Style.Parse(ACCENT))
       .UseConverter(static item => $"{item.Name}: {item.FixDescription}");
 
     foreach (var item in fixable) {
@@ -340,7 +372,7 @@ internal static class RelayDoctorCommand {
     if (!RelayCliConsole.IsInteractive) {
       foreach (var check in selected) {
         await check.FixAsync!(ct).ConfigureAwait(false);
-        console.MarkupLine($"[green]✓ Fixed[/] [darkorange]{Markup.Escape(check.Name)}[/]");
+        console.MarkupLine($"[green]✓ Fixed[/] [{COMMAND}]{Markup.Escape(check.Name)}[/]");
       }
 
       return;
@@ -348,20 +380,20 @@ internal static class RelayDoctorCommand {
 
     await console.Status()
       .Spinner(Spinner.Known.Dots)
-      .SpinnerStyle(Style.Parse("#6D0561"))
+      .SpinnerStyle(Style.Parse(ACCENT))
       .StartAsync("Applying fixes...", async ctx =>
       {
         foreach (var check in selected) {
           ctx.Status($"Fixing {check.Name}...");
           await check.FixAsync!(ct).ConfigureAwait(false);
-          console.MarkupLine($"[green]✓ Fixed[/] [darkorange]{Markup.Escape(check.Name)}[/]");
+          console.MarkupLine($"[green]✓ Fixed[/] [{COMMAND}]{Markup.Escape(check.Name)}[/]");
         }
       }).ConfigureAwait(false);
   }
 
   private static void RenderReport(IAnsiConsole console, List<DoctorCheck> checks) {
     foreach (var group in checks.GroupBy(static c => c.Section, StringComparer.Ordinal)) {
-      console.MarkupLine($"[bold #6D0561]{Markup.Escape(group.Key)}[/]");
+      console.MarkupLine($"[{ACCENT}]{Markup.Escape(group.Key)}[/]");
       var grid = new Grid();
       grid.AddColumn(new GridColumn { Padding = new Padding(2, 0, 1, 0), NoWrap = true });
       grid.AddColumn(new GridColumn { Padding = new Padding(0, 0, 2, 0), NoWrap = true });
@@ -377,14 +409,19 @@ internal static class RelayDoctorCommand {
         var fixTag = check.FixAsync is not null && check.Severity is DoctorSeverity.Warn or DoctorSeverity.Fail
           ? " [dim](fixable)[/]"
           : string.Empty;
+        var codeTag = check.Code is { } code ? $" [dim]{PfwErrorReporter.CodeText(code)}[/]" : string.Empty;
         grid.AddRow(
           new Markup(symbol),
-          new Markup($"[darkorange]{Markup.Escape(check.Name)}[/]"),
-          new Markup($"[{detailStyle}]{Markup.Escape(check.Details)}[/]{fixTag}"));
+          new Markup($"[{COMMAND}]{Markup.Escape(check.Name)}[/]"),
+          new Markup($"[{detailStyle}]{Markup.Escape(check.Details)}[/]{codeTag}{fixTag}"));
       }
 
       console.Write(grid);
       console.WriteLine();
+    }
+
+    if (checks.Any(static check => check.Code is not null)) {
+      console.MarkupLine($"[dim]Look up PFW codes at {Markup.Escape(PfwErrorReporter.WIKI_URL)}[/]");
     }
 
     var failures = checks.Count(static c => c.Severity == DoctorSeverity.Fail);
@@ -400,18 +437,19 @@ internal static class RelayDoctorCommand {
     }
   }
 
-  private enum DoctorSeverity {
+  internal enum DoctorSeverity {
     Ok,
     Info,
     Warn,
     Fail
   }
 
-  private sealed record DoctorCheck(
+  internal sealed record DoctorCheck(
     string Section,
     string Name,
     DoctorSeverity Severity,
     string Details,
     string? FixDescription = null,
-    Func<CancellationToken, Task>? FixAsync = null);
+    Func<CancellationToken, Task>? FixAsync = null,
+    PfwErrorCode? Code = null);
 }

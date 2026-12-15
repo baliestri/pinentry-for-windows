@@ -6,6 +6,7 @@ using PinentryForWindows.Cache;
 using PinentryForWindows.Cli;
 using PinentryForWindows.Core.Protocol;
 using PinentryForWindows.Diagnostics;
+using PinentryForWindows.Errors;
 using PinentryForWindows.Transport;
 using PinentryForWindows.Ui;
 
@@ -31,7 +32,9 @@ try {
   Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
   var nativeEncoding = Encoding.GetEncoding(0, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
   await PinentryProtocol.RunAsync(new StandardIoDuplexStream(Console.OpenStandardInput(), Console.OpenStandardOutput()),
-      "windows", true, new UiCoordinator(), PinentryPaths.CreateCache(), stop.Token, productVersion, nativeEncoding)
+      "windows", true, new UiCoordinator(static code => PfwErrorReporter.Report(code)),
+      PinentryPaths.CreateCache(static code => PfwErrorReporter.Report(code)), stop.Token, productVersion,
+      nativeEncoding)
     .ConfigureAwait(false);
   return 0;
 }
@@ -39,6 +42,7 @@ catch (OperationCanceledException) {
   return 1;
 }
 catch (Exception error) {
-  Console.Error.WriteLine($"Pinentry operation failed: {error.GetType().Name}.");
-  return 1;
+  // In pinentry mode stderr belongs to gpg-agent, so only fixed text is written.
+  PfwErrorReporter.Report(error, args.Length != 0);
+  return error is PfwException { Code: PfwErrorCode.InvalidValue } ? 2 : 1;
 }

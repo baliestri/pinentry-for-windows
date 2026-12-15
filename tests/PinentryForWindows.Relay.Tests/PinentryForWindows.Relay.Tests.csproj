@@ -15,6 +15,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/PinentryForWindows.Relay/PinentryForWindows.Relay.csproj" />
   </ItemGroup>
 </Project>

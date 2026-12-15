@@ -651,17 +651,21 @@ function Get-OwnedBrokerStartup {
     [AllowEmptyCollection()][string[]]$InstalledPaths = @()
   )
 
-  if ([string]::IsNullOrWhiteSpace($Value) -or -not $Value.EndsWith('"')) {
+  if ([string]::IsNullOrWhiteSpace($Value)) {
     return $null
   }
 
   foreach ($path in $InstalledPaths) {
-    $prefix = '"' + $path + '" --broker "'
-    if (-not $Value.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    # Releases before v2.2.0 registered '--broker "<dir>"'; an upgraded machine may still have that entry.
+    $pattern = '^"' + [regex]::Escape($path) + '" (?:broker start|--broker) "(?<directory>[^"]+)"' +
+      '(?: --enable-gpg-agent(?: --gpg-extra-socket "[^"]+")?)?' +
+      '(?: --enable-ssh-agent(?: --ssh-agent-pipe "[^"]+")?)?$'
+    $match = [regex]::Match($Value, $pattern, 'IgnoreCase, CultureInvariant')
+    if (-not $match.Success) {
       continue
     }
 
-    $directory = $Value.Substring($prefix.Length, $Value.Length - $prefix.Length - 1)
+    $directory = $match.Groups['directory'].Value
     if ([string]::IsNullOrWhiteSpace($directory) -or -not [System.IO.Path]::IsPathFullyQualified($directory)) {
       return $null
     }

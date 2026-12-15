@@ -130,7 +130,9 @@ if (-not $NoAutostart) {
   }
   $value = '"' + $ExecutablePath + '" broker start "' + $BrokerDirectory + '"'
   $current = (Get-ItemProperty -Path $RunPath -Name $RunName -ErrorAction SilentlyContinue).$RunName
-  if ($current -and $current -ne $value) {
+  # Releases before v2.2.0 registered this form, which the current CLI no longer accepts.
+  $legacyValue = '"' + $ExecutablePath + '" --broker "' + $BrokerDirectory + '"'
+  if ($current -and $current -ne $value -and $current -ne $legacyValue) {
     throw 'An existing broker autostart points elsewhere. Review it before replacement.'
   }
 

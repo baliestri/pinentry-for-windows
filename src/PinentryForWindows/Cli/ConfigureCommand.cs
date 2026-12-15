@@ -4,6 +4,7 @@
 using Microsoft.Win32;
 using PinentryForWindows.Broker;
 using PinentryForWindows.Cache;
+using PinentryForWindows.Errors;
 using Spectre.Console;
 
 namespace PinentryForWindows.Cli;
@@ -11,12 +12,11 @@ namespace PinentryForWindows.Cli;
 internal static class ConfigureCommand {
   public static async Task<int> RunAsync(string[] args, CancellationToken ct) {
     if (!TryParseOptions(args, out var options)) {
-      await Console.Error.WriteLineAsync("Invalid configure options.").ConfigureAwait(false);
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw configure --help");
       return 2;
     }
 
-    var executable = Environment.ProcessPath ??
-                     throw new InvalidOperationException("Current executable path could not be determined.");
+    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
     if (options.PrintOnly) {
       Console.WriteLine(GnuPgConfigManager.FormatPinentryLine(executable));
       return 0;
@@ -50,7 +50,7 @@ internal static class ConfigureCommand {
   private static async Task ConfigureWindowsGnuPgAsync(string executable, ConfigureOptions options,
     CancellationToken ct) {
     var homeDir = await GnuPgConfigManager.TryResolveHomeDirectoryAsync(ct).ConfigureAwait(false) ??
-                  throw new InvalidOperationException("gpgconf was not found in PATH; install GnuPG first.");
+                  throw new PfwException(PfwErrorCode.GpgConfNotFound);
     var existing = await GnuPgConfigManager.ReadConfiguredPinentryAsync(homeDir, ct).ConfigureAwait(false);
     var overwrite = options.AssumeYes;
     if (existing is not null &&
@@ -91,9 +91,14 @@ internal static class ConfigureCommand {
         identity.ApproveAgentClient(options.RelayCertificatePath);
         AnsiConsole.MarkupLine("[green]Approved S.gpg-agent.extra forwarding for client.[/]");
       }
+
+      if (options.EnableSshAgent) {
+        identity.ApproveSshClient(options.RelayCertificatePath);
+        AnsiConsole.MarkupLine("[green]Approved use of the Windows SSH keys for client.[/]");
+      }
     }
 
-    var brokerOptions = new BrokerOptions(options.EnableGpgAgent);
+    var brokerOptions = new BrokerOptions(options.EnableGpgAgent, EnableSshAgent: options.EnableSshAgent);
     var enableAutostart = options.Autostart ||
                           CliConsole.IsInteractive &&
                           CliConsole.Confirm("Enable background broker autostart at Windows sign-in?", true,
@@ -146,6 +151,7 @@ internal static class ConfigureCommand {
       _ = BrokerProcessManager.Stop(brokerDir);
       _ = BrokerProcessManager.DisableAutostart();
       new BrokerIdentity(brokerDir).Remove();
+      new BrokerErrorLog(brokerDir).Delete();
       AnsiConsole.MarkupLine("[green]Broker stopped, autostart disabled, and pairing material removed.[/]");
     }
 
@@ -169,31 +175,20 @@ internal static class ConfigureCommand {
         case "--print-only": options = options with { PrintOnly = true }; break;
         case "--no-restart-agent": options = options with { NoRestartAgent = true }; break;
         case "--enable-gpg-agent": options = options with { EnableGpgAgent = true }; break;
+        case "--enable-ssh-agent": options = options with { EnableSshAgent = true }; break;
         case "--autostart": options = options with { Autostart = true }; break;
         case "--start": options = options with { StartNow = true }; break;
         case "--clear-cache": options = options with { ClearCache = true }; break;
         case "--reset-broker": options = options with { ResetBroker = true }; break;
         case "--yes":
         case "-y": options = options with { AssumeYes = true }; break;
-        case "--broker-dir":
-          if (i + 1 >= args.Length) {
-            return false;
-          }
-
+        case "--broker-dir" when i + 1 < args.Length:
           options = options with { BrokerDirectory = args[++i] };
           break;
-        case "--distro":
-          if (i + 1 >= args.Length) {
-            return false;
-          }
-
+        case "--distro" when i + 1 < args.Length:
           options = options with { Distribution = args[++i] };
           break;
-        case "--relay-cert":
-          if (i + 1 >= args.Length) {
-            return false;
-          }
-
+        case "--relay-cert" when i + 1 < args.Length:
           options = options with { RelayCertificatePath = args[++i] };
           break;
         default:
@@ -210,6 +205,7 @@ internal static class ConfigureCommand {
     bool PrintOnly = false,
     bool NoRestartAgent = false,
     bool EnableGpgAgent = false,
+    bool EnableSshAgent = false,
     bool Autostart = false,
     bool StartNow = false,
     bool ClearCache = false,

@@ -4,9 +4,11 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text;
+using PinentryForWindows.Errors;
 using PinentryForWindows.Relay.Relay;
 using PinentryForWindows.Relay.Security;
 using Spectre.Console;
+using static PinentryForWindows.Cli.CliTheme;
 
 namespace PinentryForWindows.Relay.Cli;
 
@@ -16,7 +18,7 @@ internal static class RelayConfigureCommand {
 
   public static async Task<int> RunAsync(string[] args, string defaultRelayDir, CancellationToken ct) {
     if (!TryParseOptions(args, defaultRelayDir, out var options)) {
-      await Console.Error.WriteLineAsync("Invalid configure options.").ConfigureAwait(false);
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw-relay configure --help");
       return 2;
     }
 
@@ -40,7 +42,8 @@ internal static class RelayConfigureCommand {
     else if (!File.Exists(Path.Combine(options.RelayDirectory, "broker.cer"))) {
       AnsiConsole.Write(new Panel(
         $"Pair this public certificate on Windows:\n  [bold]{Markup.Escape(identity.PublicCertificatePath)}[/]\n" +
-        "Then pin Windows broker.cer with:\n  [darkorange]pfw-relay identity trust-broker /mnt/c/path/to/broker.cer[/]") {
+        "Then pin Windows broker.cer with:\n" +
+        $"  [{COMMAND}]pfw-relay identity trust-broker /mnt/c/path/to/broker.cer[/]") {
         Header = new PanelHeader("[yellow]Next step: pair with Windows[/]"),
         Border = BoxBorder.Rounded
       });
@@ -53,21 +56,20 @@ internal static class RelayConfigureCommand {
                              true, options.AssumeYes);
     if (activatePinentry) {
       var homeDir = await RelayDoctorCommand.TryResolveGpgHomeAsync(ct).ConfigureAwait(false) ??
-                    throw new InvalidOperationException("gpgconf not found in PATH.");
-      var executable = Environment.ProcessPath ??
-                       throw new InvalidOperationException("Current executable path could not be determined.");
-      await RelayDoctorCommand.ConfigureLinuxPinentryAsync(homeDir, executable, ct).ConfigureAwait(false);
+                    throw new PfwException(PfwErrorCode.GpgConfNotFound);
+      await RelayDoctorCommand.ConfigureLinuxPinentryAsync(homeDir, RelayExecutable.Path, ct).ConfigureAwait(false);
       AnsiConsole.MarkupLine("[green]Configured WSL gpg-agent.conf.[/]");
     }
 
     if (options.InstallService) {
       var socketPath = options.AgentSocketPath ?? AgentServiceManager.DefaultSocketPath();
-      _ = await AgentServiceManager.InstallSystemdServiceAsync(options.RelayDirectory, socketPath, ct)
+      _ = await AgentServiceManager.InstallSystemdServiceAsync(options.RelayDirectory, socketPath, options.Ssh, ct)
         .ConfigureAwait(false);
     }
     else if (options.StartAgent) {
       var socketPath = options.AgentSocketPath ?? AgentServiceManager.DefaultSocketPath();
-      _ = await AgentServiceManager.StartAsync(identity, options.RelayDirectory, socketPath, ct).ConfigureAwait(false);
+      return await AgentServiceManager.StartAsync(identity, options.RelayDirectory, socketPath, options.Ssh, ct)
+        .ConfigureAwait(false);
     }
 
     return 0;
@@ -75,14 +77,17 @@ internal static class RelayConfigureCommand {
 
   private static async Task<int> RunUndoAsync(ConfigureOptions options, CancellationToken ct) {
     var homeDir = await RelayDoctorCommand.TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
-    var executable = Environment.ProcessPath ?? string.Empty;
+    // Earlier releases recorded the process path even when the relay is started through a wrapper.
+    string[] executables = [
+      .. new[] { RelayExecutable.TryGetPath(), Environment.ProcessPath }.OfType<string>()
+    ];
     if (homeDir is not null) {
       var configPath = Path.Combine(homeDir, "gpg-agent.conf");
       if (File.Exists(configPath)) {
         var lines = await File.ReadAllLinesAsync(configPath, ct).ConfigureAwait(false);
         var updated = lines.Where(line =>
           !line.TrimStart().StartsWith("pinentry-program ", StringComparison.OrdinalIgnoreCase) ||
-          !line.Contains(executable, StringComparison.Ordinal)).ToArray();
+          !executables.Any(executable => line.Contains(executable, StringComparison.Ordinal))).ToArray();
         if (updated.Length != lines.Length) {
           var timestamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
           File.Copy(configPath, $"{configPath}.pfw-backup.{timestamp}", true);
@@ -120,6 +125,7 @@ internal static class RelayConfigureCommand {
         case "--replace-broker": options = options with { ReplaceBroker = true }; break;
         case "--install-service": options = options with { InstallService = true }; break;
         case "--start-agent": options = options with { StartAgent = true }; break;
+        case "--ssh": options = options with { Ssh = true }; break;
         case "--revoked-on-windows": options = options with { RevokedOnWindows = true }; break;
         case "--yes":
         case "-y": options = options with { AssumeYes = true }; break;
@@ -148,7 +154,7 @@ internal static class RelayConfigureCommand {
           return false;
       }
 
-    return true;
+    return !options.Ssh || options.StartAgent || options.InstallService;
   }
 
   private sealed record ConfigureOptions(
@@ -158,6 +164,7 @@ internal static class RelayConfigureCommand {
     bool ReplaceBroker = false,
     bool InstallService = false,
     bool StartAgent = false,
+    bool Ssh = false,
     bool RevokedOnWindows = false,
     bool AssumeYes = false,
     string? BrokerCertificatePath = null,

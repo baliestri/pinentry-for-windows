@@ -2,6 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Security.Cryptography;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Relay.Relay;
 
@@ -22,8 +23,11 @@ internal static class AssuanRelay {
       await input.DisposeAsync().ConfigureAwait(false);
       await secure.DisposeAsync().ConfigureAwait(false);
       try { await Task.WhenAll(inbound, outbound).WaitAsync(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false); }
-      catch (Exception error) when (error is OperationCanceledException or ObjectDisposedException or IOException
-                                      or TimeoutException) {
+      catch (Exception error) when (error is OperationCanceledException
+                                      or ObjectDisposedException
+                                      or IOException
+                                      or TimeoutException
+                                      or PfwException) {
         // stdin can ignore cancellation until its OS pipe closes. This process is exiting.
       }
     }

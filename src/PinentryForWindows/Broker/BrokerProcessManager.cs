@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Win32;
 using PinentryForWindows.Cache;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Broker;
 
@@ -24,8 +25,7 @@ internal static class BrokerProcessManager {
 
     EnsureBrokerPrerequisites(fullDir);
 
-    var executable = Environment.ProcessPath ??
-                     throw new InvalidOperationException("Current executable path could not be determined.");
+    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
     var start = new ProcessStartInfo(executable) {
       UseShellExecute = false,
       CreateNoWindow = true,
@@ -34,25 +34,23 @@ internal static class BrokerProcessManager {
     start.ArgumentList.Add("broker");
     start.ArgumentList.Add("run");
     start.ArgumentList.Add(fullDir);
-    if (options.EnableGpgAgent) {
-      start.ArgumentList.Add("--enable-gpg-agent");
-      if (!string.IsNullOrWhiteSpace(options.GpgExtraSocketPath)) {
-        start.ArgumentList.Add("--gpg-extra-socket");
-        start.ArgumentList.Add(Path.GetFullPath(options.GpgExtraSocketPath));
-      }
-    }
+    foreach (var argument in options.ToArguments()) start.ArgumentList.Add(argument);
 
-    Process? started;
-    lock (ChildProcessGate.Sync) { started = Process.Start(start); }
-
-    using var process = started ?? throw new InvalidOperationException("Broker process could not be started.");
-    var record = new BrokerPidRecord(process.Id, process.StartTime.ToUniversalTime().Ticks, options.EnableGpgAgent);
+    var startedAt = DateTime.UtcNow;
+    using var process = ChildProcessGate.StartBackground(start) ??
+                        throw new PfwException(PfwErrorCode.BrokerStartFailed);
+    var record = new BrokerPidRecord(process.Id, process.StartTime.ToUniversalTime().Ticks, options.EnableGpgAgent,
+      options.EnableSshAgent);
     WritePidRecord(fullDir, record);
 
     await Task.Delay(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false);
     if (process.HasExited) {
       DeletePidFile(fullDir);
-      throw new InvalidOperationException($"Broker exited immediately with code {process.ExitCode}.");
+      // The child is hidden, so its log is the only place that says why it stopped.
+      throw new BrokerErrorLog(fullDir).ReadLast() is { } last && last.TimeUtc >= startedAt.AddMilliseconds(-1)
+        ? new PfwException(last.Code)
+        : new PfwException(PfwErrorCode.BrokerStartFailed, string.Create(CultureInfo.InvariantCulture,
+          $"the background process exited right away with code {process.ExitCode}"));
     }
 
     Console.WriteLine($"Broker started (PID {process.Id}).");
@@ -84,8 +82,7 @@ internal static class BrokerProcessManager {
   public static int Status(string brokerDirectory) {
     var fullDir = Path.GetFullPath(brokerDirectory);
     if (TryGetRunning(fullDir, out var running)) {
-      var agentState = running.EnableGpgAgent ? "enabled" : "disabled";
-      Console.WriteLine($"Broker running (PID {running.Pid}, gpg-agent-extra: {agentState}).");
+      Console.WriteLine($"Broker running ({running.Describe()}).");
       return 0;
     }
 
@@ -95,11 +92,11 @@ internal static class BrokerProcessManager {
   }
 
   public static int EnableAutostart(string brokerDirectory, BrokerOptions options) {
-    var executable = Environment.ProcessPath ??
-                     throw new InvalidOperationException("Current executable path could not be determined.");
+    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
     var command = FormatAutostartCommand(executable, Path.GetFullPath(brokerDirectory), options);
     using var key = Registry.CurrentUser.CreateSubKey(RUN_KEY_PATH) ??
-                    throw new InvalidOperationException("Could not open HKCU Run registry key.");
+                    throw new PfwException(PfwErrorCode.AutostartEntryInvalid,
+                      "the HKCU Run registry key could not be opened");
     key.SetValue(RUN_VALUE_NAME, command, RegistryValueKind.String);
     Console.WriteLine("Broker autostart enabled for this Windows user.");
     return 0;
@@ -114,7 +111,8 @@ internal static class BrokerProcessManager {
 
     if (!current.Contains("broker ", StringComparison.OrdinalIgnoreCase) &&
         !current.Contains("--broker", StringComparison.OrdinalIgnoreCase)) {
-      throw new InvalidOperationException("Existing HKCU Run entry does not appear to belong to Pinentry for Windows.");
+      throw new PfwException(PfwErrorCode.AutostartEntryInvalid,
+        "the PinentryForWindowsBroker value in HKCU Run does not start this program, so it was left untouched");
     }
 
     key.DeleteValue(RUN_VALUE_NAME, false);
@@ -127,6 +125,19 @@ internal static class BrokerProcessManager {
     return key?.GetValue(RUN_VALUE_NAME) as string;
   }
 
+  /// <summary>
+  ///   Broker directory of an autostart entry in the form <c>"exe" --broker "dir"</c>, written by releases before
+  ///   v2.2.0 and rejected by the current command line. Another executable may be older and still accept it.
+  /// </summary>
+  internal static string? LegacyAutostartDirectory(string command, string executablePath) {
+    var prefix = "\"" + executablePath + "\" --broker \"";
+    return command.Length > prefix.Length + 1 &&
+           command.EndsWith('"') &&
+           command.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+      ? command[prefix.Length..^1]
+      : null;
+  }
+
   internal static bool HasStalePidFile(string brokerDirectory) {
     var fullDir = Path.GetFullPath(brokerDirectory);
     return File.Exists(PidPath(fullDir)) && !TryGetRunning(fullDir, out var _);
@@ -135,19 +146,20 @@ internal static class BrokerProcessManager {
   internal static string FormatAutostartCommand(string executablePath, string brokerDirectory, BrokerOptions options) {
     var builder = new StringBuilder();
     builder.Append('"').Append(executablePath).Append("\" broker start \"").Append(brokerDirectory).Append('"');
-    if (options.EnableGpgAgent) {
-      builder.Append(" --enable-gpg-agent");
-      if (!string.IsNullOrWhiteSpace(options.GpgExtraSocketPath)) {
-        builder.Append(" --gpg-extra-socket \"").Append(Path.GetFullPath(options.GpgExtraSocketPath)).Append('"');
+    foreach (var argument in options.ToArguments())
+      if (argument.StartsWith("--", StringComparison.Ordinal)) {
+        builder.Append(' ').Append(argument);
       }
-    }
+      else {
+        builder.Append(" \"").Append(argument).Append('"');
+      }
 
     return builder.ToString();
   }
 
   internal static string SerializePidRecord(BrokerPidRecord record)
     => string.Create(CultureInfo.InvariantCulture,
-      $"{record.Pid}\n{record.StartTimeUtcTicks}\n{(record.EnableGpgAgent ? "1" : "0")}\n");
+      $"{record.Pid}\n{record.StartTimeUtcTicks}\n{(record.EnableGpgAgent ? "1" : "0")}\n{(record.EnableSshAgent ? "1" : "0")}\n");
 
   internal static bool TryParsePidRecord(string content, out BrokerPidRecord record) {
     var lines = content.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
@@ -157,7 +169,9 @@ internal static class BrokerProcessManager {
         long.TryParse(lines[1], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) &&
         ticks > 0) {
       var enableAgent = string.Equals(lines[2], "1", StringComparison.Ordinal);
-      record = new BrokerPidRecord(pid, ticks, enableAgent);
+      // Releases without SSH forwarding write only three lines.
+      var enableSsh = lines.Length >= 4 && string.Equals(lines[3], "1", StringComparison.Ordinal);
+      record = new BrokerPidRecord(pid, ticks, enableAgent, enableSsh);
       return true;
     }
 
@@ -213,14 +227,14 @@ internal static class BrokerProcessManager {
       @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\" +
       HyperVEndpoint.ServiceId);
     if (registration is null) {
-      throw new InvalidOperationException("Hyper-V socket service is not registered.");
+      throw new PfwException(PfwErrorCode.HyperVServiceNotRegistered);
     }
 
     var identity = new BrokerIdentity(brokerDirectory);
     var expiry = identity.ServerCertificateExpiry();
     if (expiry is not null &&
         CertificateLifetime.IsExpired(expiry.Value, DateTime.UtcNow)) {
-      throw new InvalidOperationException("Broker certificate has expired.");
+      throw new PfwException(PfwErrorCode.BrokerCertificateExpired);
     }
   }
 
@@ -242,5 +256,17 @@ internal static class BrokerProcessManager {
   private static string PidPath(string brokerDirectory)
     => Path.Combine(brokerDirectory, "broker.pid");
 
-  internal readonly record struct BrokerPidRecord(int Pid, long StartTimeUtcTicks, bool EnableGpgAgent);
+  internal readonly record struct BrokerPidRecord(
+    int Pid,
+    long StartTimeUtcTicks,
+    bool EnableGpgAgent,
+    bool EnableSshAgent = false
+  ) {
+    public string Describe()
+      => string.Create(CultureInfo.InvariantCulture,
+        $"PID {Pid}, gpg-agent-extra: {State(EnableGpgAgent)}, ssh-agent: {State(EnableSshAgent)}");
+
+    private static string State(bool enabled)
+      => enabled ? "enabled" : "disabled";
+  }
 }

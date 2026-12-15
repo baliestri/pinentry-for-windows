@@ -1,12 +1,14 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Broker;
 
@@ -21,23 +23,27 @@ internal static class GpgExtraSocketConnector {
       : Path.GetFullPath(explicitSocketPath);
 
     try {
-      return await ConnectToSocketFileAsync(socketPath, ct).ConfigureAwait(false);
+      try { return await ConnectToSocketFileAsync(socketPath, ct).ConfigureAwait(false); }
+      catch (Exception error) when (string.IsNullOrWhiteSpace(explicitSocketPath) &&
+                                    error is FileNotFoundException or DirectoryNotFoundException or SocketException) {
+        await LaunchGpgAgentAsync(ct).ConfigureAwait(false);
+        return await ConnectToSocketFileAsync(socketPath, ct).ConfigureAwait(false);
+      }
     }
-    catch (Exception error) when (string.IsNullOrWhiteSpace(explicitSocketPath) &&
-                                  error is FileNotFoundException or DirectoryNotFoundException or SocketException) {
-      await LaunchGpgAgentAsync(ct).ConfigureAwait(false);
-      return await ConnectToSocketFileAsync(socketPath, ct).ConfigureAwait(false);
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or SocketException ||
+                                  error is OperationCanceledException && !ct.IsCancellationRequested) {
+      throw new PfwException(PfwErrorCode.AgentSocketUnavailable, null, error);
     }
   }
 
   internal static (int Port, byte[] Nonce) ParseSocketFile(ReadOnlySpan<byte> content) {
     if (content.Length > MAX_SOCKET_FILE_BYTES) {
-      throw new InvalidDataException("GnuPG Assuan socket file is unexpectedly large.");
+      throw new PfwException(PfwErrorCode.AgentSocketInvalid, "the file is unexpectedly large");
     }
 
     var newline = content.IndexOf((byte)'\n');
     if (newline <= 0) {
-      throw new InvalidDataException("GnuPG Assuan socket file is missing the port line.");
+      throw new PfwException(PfwErrorCode.AgentSocketInvalid, "the port line is missing");
     }
 
     var portSpan = content[..newline];
@@ -49,12 +55,12 @@ internal static class GpgExtraSocketConnector {
     var portText = Encoding.ASCII.GetString(portSpan);
     if (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
         port is < 1 or > 65535) {
-      throw new InvalidDataException("GnuPG Assuan socket file contains an invalid TCP port.");
+      throw new PfwException(PfwErrorCode.AgentSocketInvalid, "the TCP port is invalid");
     }
 
     var nonceSpan = content[(newline + 1)..];
     if (nonceSpan.Length != NONCE_LENGTH) {
-      throw new InvalidDataException("GnuPG Assuan socket file does not contain a 16-byte nonce.");
+      throw new PfwException(PfwErrorCode.AgentSocketInvalid, "the 16-byte nonce is missing");
     }
 
     return (port, nonceSpan.ToArray());
@@ -96,13 +102,13 @@ internal static class GpgExtraSocketConnector {
   private static async Task<string> ResolveExtraSocketPathAsync(CancellationToken ct) {
     var output = await InvokeGpgConfAsync(ct, "--list-dirs", "agent-extra-socket").ConfigureAwait(false);
     if (string.IsNullOrWhiteSpace(output)) {
-      throw new InvalidOperationException("GnuPG agent-extra-socket path could not be resolved.");
+      throw new PfwException(PfwErrorCode.GpgConfFailed);
     }
 
     return Uri.UnescapeDataString(output.Trim()).Replace('/', Path.DirectorySeparatorChar);
   }
 
-  private static async Task LaunchGpgAgentAsync(CancellationToken ct)
+  internal static async Task LaunchGpgAgentAsync(CancellationToken ct)
     => _ = await InvokeGpgConfAsync(ct, "--launch", "gpg-agent").ConfigureAwait(false);
 
   private static async Task<string?> InvokeGpgConfAsync(CancellationToken ct, params string[] arguments) {
@@ -115,9 +121,12 @@ internal static class GpgExtraSocketConnector {
     foreach (var argument in arguments) start.ArgumentList.Add(argument);
 
     Process? started;
-    lock (ChildProcessGate.Sync) { started = Process.Start(start); }
+    try {
+      lock (ChildProcessGate.Sync) { started = Process.Start(start); }
+    }
+    catch (Win32Exception error) { throw new PfwException(PfwErrorCode.GpgConfNotFound, null, error); }
 
-    using var process = started ?? throw new InvalidOperationException("gpgconf could not start.");
+    using var process = started ?? throw new PfwException(PfwErrorCode.GpgConfNotFound);
     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
     deadline.CancelAfter(ConnectTimeout);
     try {
@@ -133,7 +142,7 @@ internal static class GpgExtraSocketConnector {
         process.Kill(true);
       }
 
-      throw new TimeoutException("gpgconf timed out.", error);
+      throw new PfwException(PfwErrorCode.GpgConfFailed, null, error);
     }
   }
 }

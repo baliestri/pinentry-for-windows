@@ -708,7 +708,7 @@ function Clear-TestVaultEntries {
   if (-not [string]::IsNullOrWhiteSpace($ExecutablePath)) {
     try {
       [void](Invoke-CheckedCommand -FilePath $ExecutablePath `
-        -Arguments @('--clear-cache', $Script:TestDataDirectory) `
+        -Arguments @('cache', 'clear', $Script:TestDataDirectory) `
         -Description 'remove test cache credential and entries')
       $cleared = $true
     }

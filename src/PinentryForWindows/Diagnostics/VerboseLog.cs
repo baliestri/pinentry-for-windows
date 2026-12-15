@@ -21,6 +21,8 @@ internal static class VerboseLog {
       VerboseEvent.BrokerPeerAuthenticated => "WSL client authenticated",
       VerboseEvent.BrokerAgentSessionStarted => "WSL gpg-agent-extra session started",
       VerboseEvent.BrokerAgentSessionFinished => "WSL gpg-agent-extra session finished",
+      VerboseEvent.BrokerSshSessionStarted => "WSL ssh-agent session started",
+      VerboseEvent.BrokerSshSessionFinished => "WSL ssh-agent session finished",
       VerboseEvent.PromptQueued => "credential prompt queued",
       VerboseEvent.HelperStarted => "credential helper started",
       VerboseEvent.HelperFinished => "credential helper finished",

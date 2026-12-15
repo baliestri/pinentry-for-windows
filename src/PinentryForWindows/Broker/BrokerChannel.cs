@@ -5,5 +5,6 @@ namespace PinentryForWindows.Broker;
 
 internal enum BrokerChannel {
   Pinentry,
-  GpgAgentExtra
+  GpgAgentExtra,
+  SshAgent
 }

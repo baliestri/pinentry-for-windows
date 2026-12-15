@@ -224,6 +224,7 @@ separate. WSL1 and noninteractive/headless Windows sessions are not supported.
 
 To use **Windows-hosted GnuPG keys** (such as a YubiKey connected to Windows) from WSL2 or a Dev Container without
 copying private keys into Linux, see the opt-in [`S.gpg-agent.extra` bridge guide](wiki/wsl-windows-gpg-agent.md).
+To use **Windows-hosted SSH keys** with `ssh` and `git`, see the [SSH agent guide](wiki/wsl-windows-ssh-agent.md).
 
 <details>
 <summary>Renew the bridge certificates (they are valid for one year)</summary>
@@ -295,6 +296,9 @@ To remove the optional persistent cache credential and all its entries, run:
 ```
 
 ## Troubleshooting
+
+Every error carries a code such as `PFW201`, with its cause and fix. Look it up in the
+[error code reference](wiki/errors.md), which also translates messages from older releases.
 
 | What you see                          | What to check                                                                                                                                                                                                            |
 | :------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -376,13 +380,14 @@ The Windows binary accepts these commands (paths are local to Windows):
 | `pfw.exe configure [--gpg \| --bridge \| --undo] [...]`               | Guided setup or teardown for Windows GnuPG and optional WSL2 bridge (`--print-only` supported).      |
 | `pfw.exe cache clear [<key\|dir>]`                                    | Clear persistent cache (all, local 40-hex keygrip with optional `n/`/`s/`/`u/`, or explicit dir).    |
 | `pfw.exe broker init\|renew\|reset [<broker-directory>]`              | Create, renew, or remove Windows broker identity and paired clients.                                 |
-| `pfw.exe broker run\|start [<dir>] [--enable-gpg-agent]`              | Run (foreground) or start (hidden background) the Windows broker.                                    |
+| `pfw.exe broker run\|start [<dir>] [...]`                             | Run or start the Windows broker (`--enable-gpg-agent`, `--enable-ssh-agent`).                        |
 | `pfw.exe broker stop\|status [<broker-directory>]`                    | Stop or inspect the background Windows broker (`0` running, `1` stopped).                            |
 | `pfw.exe broker autostart enable\|disable [<dir>] [...]`              | Manage HKCU sign-in autostart for the background Windows broker.                                     |
 | `pfw.exe broker vm-id <distribution>`                                 | Report the running WSL VM ID, or `not running`.                                                      |
-| `pfw.exe client approve\|replace <cert> wsl:<distro> [--broker-dir]`  | Pair or replace a public WSL client certificate (replacing drops prior agent approval).              |
-| `pfw.exe client revoke <cert> [--broker-dir <dir>]`                   | Revoke the matching client certificate (both pinentry and `gpg-agent-extra`).                        |
+| `pfw.exe client approve\|replace <cert> wsl:<distro> [--broker-dir]`  | Pair or replace a public WSL client certificate (replacing drops agent and SSH approval).            |
+| `pfw.exe client revoke <cert> [--broker-dir <dir>]`                   | Revoke the matching client certificate and everything it was allowed to use.                         |
 | `pfw.exe client approve-agent\|revoke-agent <cert> [--broker-dir]`    | Grant or revoke `S.gpg-agent.extra` access while keeping pinentry pairing intact.                    |
+| `pfw.exe client approve-ssh\|revoke-ssh <cert> [--broker-dir]`        | Grant or revoke use of the Windows SSH keys while keeping pinentry pairing intact.                   |
 
 `--ui-helper` is an internal, per-prompt process mode; it is not a user command. The Linux binary accepts:
 
@@ -397,16 +402,16 @@ The Windows binary accepts these commands (paths are local to Windows):
 | `pfw-relay configure [--dir <dir>] [--undo] [...]`                    | Guided setup or teardown for WSL2 pinentry and agent relay.                   |
 | `pfw-relay identity init\|renew\|remove [<relay-directory>]`          | Create, renew, or remove the Linux client key and public `client.cer`.        |
 | `pfw-relay identity trust-broker <broker.cer> [--replace] [--dir]`    | Pin or replace the Windows broker's public certificate.                       |
-| `pfw-relay agent run\|start [<socket-path>] [--dir <relay-dir>]`      | Expose Windows `S.gpg-agent.extra` on a `0600` Unix socket (fg / bg).         |
+| `pfw-relay agent run\|start [<socket>] [--ssh] [--dir <dir>]`         | Expose Windows `S.gpg-agent.extra`, and SSH, on `0600` sockets (fg / bg).     |
 | `pfw-relay agent stop\|status [--dir <relay-dir>]`                    | Stop (`SIGTERM`) or inspect the background agent relay (`0` run, `1` stop).   |
-| `pfw-relay agent service install\|uninstall [<socket>] [--dir <dir>]` | Install or remove the `systemd --user` unit `pfw-agent-relay.service`.        |
+| `pfw-relay agent service install\|uninstall [<socket>] [...]`         | Install (`--ssh`) or remove the `systemd --user` unit of the agent relay.     |
 
 For opt-in diagnostics, set `PFW_VERBOSE=1` **before starting** the Windows pinentry/broker or the WSL relay. Each side
 reads its own environment; setting the variable in Windows does not turn it on inside WSL. If `gpg-agent` was already
 running, restart that environment's agent so its next pinentry child inherits the variable. Extra events go only to
 stderr and contain fixed lifecycle/cache categories, never Assuan payloads, passphrases, key descriptions, grips, or
 certificate contents. With the variable unset (or any value other than `1`), these extra events are disabled; normal
-error categories still appear on stderr.
+[coded errors](wiki/errors.md) still appear on stderr.
 
 ```powershell
 $env:PFW_VERBOSE = '1' # Windows shell starting pfw.exe or its broker

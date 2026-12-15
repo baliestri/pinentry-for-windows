@@ -175,11 +175,33 @@ try {
     throw 'Uninstall did not restore the previous pinentry and remove only the installed binary.'
   }
 
-  $ownedRunValue = '"' + $ownedPath + '" --broker "' + $brokerDir + '"'
-  $foreignRunValue = '"' + $externalPath + '" --broker "' + $brokerDir + '"'
-  if ($null -eq (Get-OwnedBrokerStartup -Value $ownedRunValue -InstalledPaths @($ownedPath)) -or
-    $null -ne (Get-OwnedBrokerStartup -Value $foreignRunValue -InstalledPaths @($ownedPath))) {
-    throw 'Broker autostart ownership was not restricted to the installed executable.'
+  $ownedRunValue = '"' + $ownedPath + '" broker start "' + $brokerDir + '"'
+  $ownedRunValues = @(
+    $ownedRunValue
+    $ownedRunValue + ' --enable-gpg-agent'
+    $ownedRunValue + ' --enable-gpg-agent --gpg-extra-socket "C:\GnuPG\S.gpg-agent.extra"'
+    $ownedRunValue + ' --enable-ssh-agent'
+    $ownedRunValue + ' --enable-gpg-agent --enable-ssh-agent --ssh-agent-pipe "my-agent"'
+    '"' + $ownedPath + '" --broker "' + $brokerDir + '"' # Registered by releases before v2.2.0.
+  )
+  foreach ($value in $ownedRunValues) {
+    $startup = Get-OwnedBrokerStartup -Value $value -InstalledPaths @($ownedPath)
+    if ($null -eq $startup -or $startup.BrokerDirectory -ne $brokerDir) {
+      throw "Broker autostart of this installation was not recognized: $value"
+    }
+  }
+
+  $foreignRunValue = '"' + $externalPath + '" broker start "' + $brokerDir + '"'
+  $foreignRunValues = @(
+    $foreignRunValue
+    '"' + $externalPath + '" --broker "' + $brokerDir + '"'
+    $ownedRunValue + ' & other.exe'
+    '"' + $ownedPath + '" broker start "relative"'
+  )
+  foreach ($value in $foreignRunValues) {
+    if ($null -ne (Get-OwnedBrokerStartup -Value $value -InstalledPaths @($ownedPath))) {
+      throw "Broker autostart ownership was not restricted to the installed executable: $value"
+    }
   }
 
   [System.IO.File]::WriteAllText($ownedPath, 'disposable installed binary')

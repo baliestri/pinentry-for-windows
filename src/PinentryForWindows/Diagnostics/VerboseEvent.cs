@@ -12,6 +12,8 @@ internal enum VerboseEvent {
   BrokerPeerAuthenticated,
   BrokerAgentSessionStarted,
   BrokerAgentSessionFinished,
+  BrokerSshSessionStarted,
+  BrokerSshSessionFinished,
   PromptQueued,
   HelperStarted,
   HelperFinished,

@@ -1,10 +1,10 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
-using System.Security.Cryptography.X509Certificates;
 using PinentryForWindows.Broker;
 using PinentryForWindows.Cache;
 using PinentryForWindows.Diagnostics;
+using PinentryForWindows.Errors;
 using PinentryForWindows.Ui;
 
 namespace PinentryForWindows.Cli;
@@ -34,7 +34,7 @@ internal static class PinentryCli {
       case ["client", ..]:
         return RunClient(args[1..]);
       default:
-        await Console.Error.WriteLineAsync("Unsupported command.").ConfigureAwait(false);
+        PfwErrorReporter.Report(PfwErrorCode.UnknownCommand, fix: "pfw --help");
         CliConsole.WriteHelp(productVersion, Console.Error);
         return 2;
     }
@@ -49,7 +49,7 @@ internal static class PinentryCli {
         case "--yes":
         case "-y": assumeYes = true; break;
         default:
-          await Console.Error.WriteLineAsync("Unsupported doctor option.").ConfigureAwait(false);
+          PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw doctor --help");
           return 2;
       }
 
@@ -58,7 +58,8 @@ internal static class PinentryCli {
 
   private static async Task<int> RunCacheClearAsync(string[] tail, CancellationToken ct) {
     if (tail.Length > 1) {
-      await Console.Error.WriteLineAsync("Too many arguments for cache clear.").ConfigureAwait(false);
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, "cache clear accepts at most one argument",
+        "pfw cache --help");
       return 2;
     }
 
@@ -74,8 +75,9 @@ internal static class PinentryCli {
         new NativeWebAuthnPrf()).ClearAllAsync(ct).ConfigureAwait(false);
     }
     else {
-      Console.WriteLine("No cache entry found for the specified key.");
-      return 0;
+      PfwErrorReporter.Report(PfwErrorCode.InvalidValue, "the argument is neither a 40-digit keygrip nor a directory",
+        "pfw cache --help");
+      return 2;
     }
 
     Console.WriteLine("Pinentry cache cleared (if present).");
@@ -110,17 +112,15 @@ internal static class PinentryCli {
       }
       case ["reset"]:
       case ["reset", var _]:
-        new BrokerIdentity(tail.Length == 2 ? tail[1] : BrokerProcessManager.DefaultBrokerDirectory).Remove();
+      {
+        var dir = tail.Length == 2 ? tail[1] : BrokerProcessManager.DefaultBrokerDirectory;
+        new BrokerIdentity(dir).Remove();
+        new BrokerErrorLog(dir).Delete();
         Console.WriteLine("Broker pairing material removed.");
         return 0;
-      case ["run", ..] when TryParseBrokerInvocation(tail[1..], out var runDir, out var runOptions):
-      {
-        VerboseLog.Write(VerboseEvent.BrokerStarted);
-        var host = new BrokerHost(new BrokerIdentity(runDir), new UiCoordinator(), PinentryPaths.CreateCache(),
-          productVersion, runOptions);
-        await host.RunAsync(ct).ConfigureAwait(false);
-        return 0;
       }
+      case ["run", ..] when TryParseBrokerInvocation(tail[1..], out var runDir, out var runOptions):
+        return await RunBrokerHostAsync(runDir, runOptions, productVersion, ct).ConfigureAwait(false);
       case ["start", ..] when TryParseBrokerInvocation(tail[1..], out var startDir, out var startOptions):
         return await BrokerProcessManager.StartAsync(startDir, startOptions, ct).ConfigureAwait(false);
       case ["stop"]:
@@ -143,14 +143,54 @@ internal static class PinentryCli {
         return 0;
       }
       default:
-        await Console.Error.WriteLineAsync("Unsupported broker command.").ConfigureAwait(false);
+        ReportBrokerUsage(tail);
         return 2;
     }
   }
 
+  private static async Task<int> RunBrokerHostAsync(string directory, BrokerOptions options, string productVersion,
+    CancellationToken ct) {
+    VerboseLog.Write(VerboseEvent.BrokerStarted);
+    var errorLog = new BrokerErrorLog(directory);
+    var host = new BrokerHost(new BrokerIdentity(directory), new UiCoordinator(ReportAndLog),
+      PinentryPaths.CreateCache(ReportAndLog), productVersion, options, errorLog);
+    try { await host.RunAsync(ct).ConfigureAwait(false); }
+    catch (Exception error) when (error is not OperationCanceledException) {
+      errorLog.Write(PfwErrorReporter.Classify(error));
+      throw;
+    }
+
+    return 0;
+
+    void ReportAndLog(PfwErrorCode code) {
+      PfwErrorReporter.Report(code);
+      errorLog.Write(code);
+    }
+  }
+
+  private static void ReportBrokerUsage(string[] tail) {
+    if (tail.Contains("--gpg-extra-socket", StringComparer.Ordinal) &&
+        !tail.Contains("--enable-gpg-agent", StringComparer.Ordinal)) {
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, "--gpg-extra-socket requires --enable-gpg-agent",
+        "pfw broker --help");
+      return;
+    }
+
+    if (tail.Contains("--ssh-agent-pipe", StringComparer.Ordinal)) {
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption,
+        "--ssh-agent-pipe requires --enable-ssh-agent and the name of a local pipe", "pfw broker --help");
+      return;
+    }
+
+    PfwErrorReporter.Report(
+      tail is ["init" or "renew" or "reset" or "run" or "start" or "stop" or "status" or "autostart" or "vm-id", ..]
+        ? PfwErrorCode.InvalidOption
+        : PfwErrorCode.UnknownCommand, fix: "pfw broker --help");
+  }
+
   private static int RunClient(string[] tail) {
     if (!TryExtractOptionalBrokerDir(tail, out var brokerDir, out var positional)) {
-      Console.Error.WriteLine("Invalid client command options.");
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, "--broker-dir needs a directory", "pfw client --help");
       return 2;
     }
 
@@ -165,7 +205,7 @@ internal static class PinentryCli {
         return 0;
       case ["revoke", var certPath]:
       {
-        using var certificate = X509CertificateLoader.LoadCertificateFromFile(certPath);
+        using var certificate = PfwCertificateFile.Load(certPath);
         new BrokerIdentity(brokerDir).RevokeClient(certificate);
         Console.WriteLine("Client revoked.");
         return 0;
@@ -176,13 +216,31 @@ internal static class PinentryCli {
         return 0;
       case ["revoke-agent", var certPath]:
       {
-        using var certificate = X509CertificateLoader.LoadCertificateFromFile(certPath);
+        using var certificate = PfwCertificateFile.Load(certPath);
         new BrokerIdentity(brokerDir).RevokeAgentClient(certificate);
         Console.WriteLine("Client gpg-agent-extra access revoked.");
         return 0;
       }
+      case ["approve-ssh", var certPath]:
+        new BrokerIdentity(brokerDir).ApproveSshClient(certPath);
+        Console.WriteLine("Client approved to use the Windows SSH keys.");
+        return 0;
+      case ["revoke-ssh", var certPath]:
+      {
+        using var certificate = PfwCertificateFile.Load(certPath);
+        new BrokerIdentity(brokerDir).RevokeSshClient(certificate);
+        Console.WriteLine("Client access to the Windows SSH keys revoked.");
+        return 0;
+      }
       default:
-        Console.Error.WriteLine("Unsupported client command.");
+        PfwErrorReporter.Report(
+          positional is [
+            "approve" or "replace" or "revoke" or "approve-agent" or "revoke-agent" or "approve-ssh"
+            or "revoke-ssh",
+            ..
+          ]
+            ? PfwErrorCode.InvalidOption
+            : PfwErrorCode.UnknownCommand, fix: "pfw client --help");
         return 2;
     }
   }
@@ -208,7 +266,8 @@ internal static class PinentryCli {
     return true;
   }
 
-  private static bool TryParseBrokerInvocation(string[] tail, out string brokerDirectory, out BrokerOptions options) {
+  internal static bool TryParseBrokerInvocation(string[] tail, out string brokerDirectory, out BrokerOptions options) {
+    options = new BrokerOptions();
     var index = 0;
     if (tail.Length > 0 &&
         !tail[0].StartsWith("--", StringComparison.Ordinal)) {
@@ -219,35 +278,28 @@ internal static class PinentryCli {
       brokerDirectory = BrokerProcessManager.DefaultBrokerDirectory;
     }
 
-    var enableGpgAgent = false;
-    string? extraSocketPath = null;
     for (var i = index; i < tail.Length; i++)
       switch (tail[i]) {
         case "--enable-gpg-agent":
-          enableGpgAgent = true;
+          options = options with { EnableGpgAgent = true };
           break;
-        case "--gpg-extra-socket":
-          if (i + 1 >= tail.Length ||
-              string.IsNullOrWhiteSpace(tail[i + 1])) {
-            options = new BrokerOptions();
-            return false;
-          }
-
-          extraSocketPath = tail[++i];
+        case "--gpg-extra-socket" when i + 1 < tail.Length && !string.IsNullOrWhiteSpace(tail[i + 1]):
+          options = options with { GpgExtraSocketPath = tail[++i] };
+          break;
+        case "--enable-ssh-agent":
+          options = options with { EnableSshAgent = true };
+          break;
+        case "--ssh-agent-pipe"
+          when i + 1 < tail.Length && SshAgentConnector.TryNormalizePipe(tail[i + 1], out var pipeName):
+          options = options with { SshAgentPipe = pipeName };
+          i++;
           break;
         default:
-          options = new BrokerOptions();
           return false;
       }
 
-    if (extraSocketPath is not null &&
-        !enableGpgAgent) {
-      options = new BrokerOptions();
-      return false;
-    }
-
-    options = new BrokerOptions(enableGpgAgent, extraSocketPath);
-    return true;
+    return (options.GpgExtraSocketPath is null || options.EnableGpgAgent) &&
+           (options.SshAgentPipe is null || options.EnableSshAgent);
   }
 
   private static bool TryGrip(string value, out string grip) {

@@ -4,6 +4,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Relay.Security;
 
@@ -12,17 +13,18 @@ internal sealed class RelayIdentity(string directory) {
   public string PrivateKeyPath => Path.Combine(directory, "client.pfx");
   public string PublicCertificatePath => Path.Combine(directory, "client.cer");
   private string BrokerPath => Path.Combine(directory, "broker.cer");
+  public bool IsBrokerPinned => File.Exists(BrokerPath);
 
   public void Create() {
     if (!OperatingSystem.IsLinux()) {
-      throw new PlatformNotSupportedException();
+      throw new PfwException(PfwErrorCode.UnsupportedPlatform);
     }
 
     Directory.CreateDirectory(directory);
     File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     if (File.Exists(PrivateKeyPath) ||
         File.Exists(PublicCertificatePath)) {
-      throw new InvalidOperationException("Relay identity already exists.");
+      throw new PfwException(PfwErrorCode.RelayIdentityExists, $"a relay identity already exists in {directory}");
     }
 
     WriteNewIdentity();
@@ -34,36 +36,45 @@ internal sealed class RelayIdentity(string directory) {
   /// </summary>
   public void Renew() {
     if (!OperatingSystem.IsLinux()) {
-      throw new PlatformNotSupportedException();
+      throw new PfwException(PfwErrorCode.UnsupportedPlatform);
     }
 
-    if (!File.Exists(PrivateKeyPath)) {
-      throw new InvalidOperationException("Relay identity does not exist; initialize it first.");
-    }
-
+    EnsureExists();
     WriteNewIdentity();
   }
 
-  /// <summary>Fails with a specific error when either pinned certificate is past its validity.</summary>
+  /// <summary>Fails with a specific error when the identity is missing or either certificate has expired.</summary>
   public void EnsureCurrent() {
+    EnsureExists();
     var now = DateTime.UtcNow;
     if (File.Exists(PublicCertificatePath)) {
-      using var client = X509CertificateLoader.LoadCertificateFromFile(PublicCertificatePath);
+      using var client = PfwCertificateFile.Load(PublicCertificatePath);
       if (client.NotAfter.ToUniversalTime() <= now) {
-        throw new IdentityExpiredException(
-          "Relay certificate has expired. Renew it with pfw-relay --renew and pair it again on Windows.");
+        throw new PfwException(PfwErrorCode.RelayCertificateExpired);
       }
     }
 
-    if (!File.Exists(BrokerPath)) {
+    if (!IsBrokerPinned) {
       return;
     }
 
-    using var broker = X509CertificateLoader.LoadCertificateFromFile(BrokerPath);
+    using var broker = PfwCertificateFile.Load(BrokerPath);
     if (broker.NotAfter.ToUniversalTime() <= now) {
-      throw new IdentityExpiredException(
-        "Pinned broker certificate has expired. Renew it on Windows with pfw.exe --renew-broker and pin the " +
-        "new certificate with pfw-relay --trust-broker <dir> <cert> --replace.");
+      throw new PfwException(PfwErrorCode.PinnedBrokerExpired);
+    }
+  }
+
+  /// <summary>Like <see cref="EnsureCurrent" />, and also requires a pinned broker.</summary>
+  public void EnsureReadyToConnect() {
+    EnsureCurrent();
+    if (!IsBrokerPinned) {
+      throw new PfwException(PfwErrorCode.BrokerNotPinned, $"no broker certificate is pinned in {directory}");
+    }
+  }
+
+  private void EnsureExists() {
+    if (!File.Exists(PrivateKeyPath)) {
+      throw new PfwException(PfwErrorCode.RelayIdentityMissing, $"no relay identity was found in {directory}");
     }
   }
 
@@ -107,19 +118,24 @@ internal sealed class RelayIdentity(string directory) {
   }
 
   public X509Certificate2 LoadClientCertificate() {
+    EnsureExists();
     CheckPrivatePermissions();
     var pkcs12 = File.ReadAllBytes(PrivateKeyPath);
     try {
       return X509CertificateLoader.LoadPkcs12(pkcs12, string.Empty, X509KeyStorageFlags.EphemeralKeySet);
     }
+    catch (CryptographicException error) {
+      throw new PfwException(PfwErrorCode.CertificateUnreadable,
+        $"{PrivateKeyPath} is damaged; replace it with: pfw-relay identity renew", error);
+    }
     finally { CryptographicOperations.ZeroMemory(pkcs12); }
   }
 
   public void TrustBroker(string certificatePath, bool replace = false) {
-    using var certificate = X509CertificateLoader.LoadCertificateFromFile(certificatePath);
+    using var certificate = PfwCertificateFile.Load(certificatePath);
     if (certificate.NotBefore.ToUniversalTime() > DateTime.UtcNow ||
         certificate.NotAfter.ToUniversalTime() <= DateTime.UtcNow) {
-      throw new InvalidDataException("Broker certificate is expired or not yet valid.");
+      throw new PfwException(PfwErrorCode.CertificateNotValid);
     }
 
     Directory.CreateDirectory(directory);
@@ -127,7 +143,7 @@ internal sealed class RelayIdentity(string directory) {
     if (File.Exists(BrokerPath) &&
         !replace) {
       if (!CryptographicOperations.FixedTimeEquals(File.ReadAllBytes(BrokerPath), publicBytes)) {
-        throw new InvalidOperationException("A different broker identity is already pinned.");
+        throw new PfwException(PfwErrorCode.AnotherBrokerPinned);
       }
 
       return;
@@ -168,7 +184,7 @@ internal sealed class RelayIdentity(string directory) {
     const UnixFileMode MASK = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
                               UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
     if ((File.GetUnixFileMode(PrivateKeyPath) & MASK) != UnixFileMode.None) {
-      throw new UnauthorizedAccessException("Relay private key is not restricted to the current Linux user.");
+      throw new PfwException(PfwErrorCode.RelayPermissionsTooBroad);
     }
   }
 }

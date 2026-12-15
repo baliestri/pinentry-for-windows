@@ -15,3 +15,8 @@ WebAuthNGetCancellationId
 WebAuthNCancelCurrentOperation
 WEBAUTHN_CRED_PROTECT_EXTENSION_IN
 GetForegroundWindow
+GetStdHandle
+CreateFile
+GENERIC_ACCESS_RIGHTS
+WIN32_ERROR
+SetHandleInformation

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using AssuanLibrary.Protocol;
 using PinentryForWindows.Core.Contracts;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Ui;
 
@@ -116,7 +117,7 @@ internal static class UiWire {
 
     if (header[4] == 2 &&
         length == 0) {
-      throw new InvalidDataException("UI worker failed.");
+      throw new PfwException(PfwErrorCode.WindowsSecurityFailed);
     }
 
     if (header[4] == 3 &&

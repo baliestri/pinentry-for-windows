@@ -1,5 +1,37 @@
 # Pinentry For Windows Changelog
 
+## [2.3.0](https://github.com/baliestri/pinentry-for-windows/compare/v2.2.1..v2.3.0) - 2026-12-15
+
+### ⛰️  Features
+
+- *(broker)* Let approved WSL clients use the Windows SSH agent - ([012fe56](https://github.com/baliestri/pinentry-for-windows/commit/012fe567b106fb45ba26eae71bde4f31c5f761ef))
+- *(broker)* Report coded errors and record them in broker.log - ([b58605b](https://github.com/baliestri/pinentry-for-windows/commit/b58605b420c405d1092ca16b96bfb0c2a954841f))
+- *(cli)* Follow the terminal theme colors - ([bf693de](https://github.com/baliestri/pinentry-for-windows/commit/bf693de5b1c3dee6cce129f0b5c3c9849d744040))
+- *(doctor)* Warn about broker autostart entries from older releases - ([48b477f](https://github.com/baliestri/pinentry-for-windows/commit/48b477f15586521cceab2de499869888d18f1766))
+- *(doctor)* Show error codes and the last broker error - ([3eb3992](https://github.com/baliestri/pinentry-for-windows/commit/3eb3992f962333244586e30c0514997eccc4ec12))
+- *(errors)* Add shared error catalog and wiki reference - ([ab2ddac](https://github.com/baliestri/pinentry-for-windows/commit/ab2ddac34403689bc4f8d19f897d7449f16266ab))
+- *(relay)* Serve an SSH agent socket with --ssh - ([73a04b4](https://github.com/baliestri/pinentry-for-windows/commit/73a04b409b37604c1b1e86157a60c1ab5a2b8cc4))
+- *(relay)* Report coded errors on stderr - ([9f3545a](https://github.com/baliestri/pinentry-for-windows/commit/9f3545a0e61f7ab4d559b8d44bfd79a33be2f930))
+
+### 🐛 Bug Fixes
+
+- *(relay)* Record a launcher path that starts under Nix - ([5a7debd](https://github.com/baliestri/pinentry-for-windows/commit/5a7debdaebb85a3d4a386994feb754a4a89f522d))
+- *(setup)* Accept current and legacy broker autostart entries - ([6357e08](https://github.com/baliestri/pinentry-for-windows/commit/6357e0800115130ce80d58a7596ac2792e813fd6))
+
+### 📚 Documentation
+
+- *(errors)* Document error codes and link them from the guides - ([5ef5d1b](https://github.com/baliestri/pinentry-for-windows/commit/5ef5d1b3d74a49afde85197a3921f31ead0c1727))
+- *(wiki)* Explain how to use Windows SSH keys from WSL - ([7a6caa2](https://github.com/baliestri/pinentry-for-windows/commit/7a6caa2dffe729e54a1a854fbe3e43c5bd3d1f04))
+
+### 🧪 Testing
+
+- *(pfw)* Use the cache clear subcommand in the Windows test script - ([21695a2](https://github.com/baliestri/pinentry-for-windows/commit/21695a2303bb398b54266ba40b0762dffa09f82e))
+
+### ⚙️ Miscellaneous Tasks
+
+- *(nix)* Add lock file - ([e2e86d9](https://github.com/baliestri/pinentry-for-windows/commit/e2e86d951e024431f5c598e443ffc4d6d8da67dc))
+- *(scoop)* Update manifest for v2.2.1 - ([5e4b3e3](https://github.com/baliestri/pinentry-for-windows/commit/5e4b3e363e4b7f5f9231ca09e1da87351f464c70))
+
 ## [2.2.1](https://github.com/baliestri/pinentry-for-windows/compare/v2.2.0..v2.2.1) - 2026-12-11
 
 ### ⛰️  Features

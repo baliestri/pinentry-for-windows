@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Relay.Transport;
 
@@ -13,6 +14,10 @@ internal static unsafe partial class VsockConnector {
   private const int AF_VSOCK = 40;
   private const int SOCK_STREAM = 1;
   private const int SOCK_CLOEXEC = 0x80000;
+  private const int EINVAL = 22;
+  private const int EPROTONOSUPPORT = 93;
+  private const int ESOCKTNOSUPPORT = 94;
+  private const int EAFNOSUPPORT = 97;
 
   public static Socket Connect(int port, TimeSpan timeout, CancellationToken ct) {
     if (port < 1 ||
@@ -22,7 +27,12 @@ internal static unsafe partial class VsockConnector {
 
     var handle = NativeSocket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (handle.IsInvalid) {
-      throw new SocketException(Marshal.GetLastPInvokeError());
+      var code = Marshal.GetLastPInvokeError();
+      var error = new SocketException(code);
+      // Retrying cannot help when the kernel has no AF_VSOCK, as on WSL1.
+      throw code is EINVAL or EPROTONOSUPPORT or ESOCKTNOSUPPORT or EAFNOSUPPORT
+        ? new PfwException(PfwErrorCode.VsockUnavailable, null, error)
+        : error;
     }
 
     Socket socket;

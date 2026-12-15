@@ -3,17 +3,22 @@
 
 using System.Text;
 using PinentryForWindows.Broker;
+using PinentryForWindows.Cli;
 
 namespace PinentryForWindows.Tests.Broker;
 
 public sealed class BrokerProcessManagerTests {
   [Fact]
   public void Pid_record_round_trips_and_rejects_malformed_text() {
-    var record = new BrokerProcessManager.BrokerPidRecord(4321, 639000000000000000L, true);
+    var record = new BrokerProcessManager.BrokerPidRecord(4321, 639000000000000000L, true, true);
     var serialized = BrokerProcessManager.SerializePidRecord(record);
 
     Assert.True(BrokerProcessManager.TryParsePidRecord(serialized, out var parsed));
     Assert.Equal(record, parsed);
+
+    // Written by releases without SSH forwarding.
+    Assert.True(BrokerProcessManager.TryParsePidRecord("4321\n639000000000000000\n1\n", out var older));
+    Assert.Equal(record with { EnableSshAgent = false }, older);
 
     Assert.False(BrokerProcessManager.TryParsePidRecord(string.Empty, out var _));
     Assert.False(BrokerProcessManager.TryParsePidRecord("not-a-pid\n123\n1\n", out var _));
@@ -47,7 +52,30 @@ public sealed class BrokerProcessManagerTests {
     Assert.Equal(
       "\"C:\\Tools\\pfw.exe\" broker start \"C:\\Data\\broker\" --enable-gpg-agent --gpg-extra-socket \"C:\\GnuPG\\S.gpg-agent.extra\"",
       withAgent);
+
+    var withSsh = BrokerProcessManager.FormatAutostartCommand(@"C:\Tools\pfw.exe", @"C:\Data\broker",
+      new BrokerOptions(true, EnableSshAgent: true, SshAgentPipe: "my-agent"));
+    Assert.Equal(
+      "\"C:\\Tools\\pfw.exe\" broker start \"C:\\Data\\broker\" --enable-gpg-agent --enable-ssh-agent --ssh-agent-pipe \"my-agent\"",
+      withSsh);
   }
+
+  [Fact]
+  public void Broker_options_survive_the_command_line() {
+    var options = new BrokerOptions(true, @"C:\GnuPG\S.gpg-agent.extra", true, "my-agent");
+    Assert.True(PinentryCli.TryParseBrokerInvocation([@"C:\Data\broker", .. options.ToArguments()],
+      out var directory, out var parsed));
+    Assert.Equal(@"C:\Data\broker", directory);
+    Assert.Equal(options, parsed);
+  }
+
+  [Theory]
+  [InlineData("--ssh-agent-pipe", "my-agent")]
+  [InlineData("--enable-ssh-agent", "--ssh-agent-pipe")]
+  [InlineData("--enable-ssh-agent", "--ssh-agent-pipe", @"\\server\pipe\agent")]
+  [InlineData("--gpg-extra-socket", @"C:\GnuPG\S.gpg-agent.extra")]
+  public void Incomplete_broker_options_are_refused(params string[] arguments)
+    => Assert.False(PinentryCli.TryParseBrokerInvocation(arguments, out var _, out var _));
 
   private static string TestDirectory() {
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
