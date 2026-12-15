@@ -131,6 +131,19 @@ internal static class BrokerProcessManager {
     return key?.GetValue(RUN_VALUE_NAME) as string;
   }
 
+  /// <summary>
+  ///   Broker directory of an autostart entry in the form <c>"exe" --broker "dir"</c>, written by releases before
+  ///   v2.2.0 and rejected by the current command line. Another executable may be older and still accept it.
+  /// </summary>
+  internal static string? LegacyAutostartDirectory(string command, string executablePath) {
+    var prefix = "\"" + executablePath + "\" --broker \"";
+    return command.Length > prefix.Length + 1 &&
+           command.EndsWith('"') &&
+           command.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+      ? command[prefix.Length..^1]
+      : null;
+  }
+
   internal static bool HasStalePidFile(string brokerDirectory) {
     var fullDir = Path.GetFullPath(brokerDirectory);
     return File.Exists(PidPath(fullDir)) && !TryGetRunning(fullDir, out var _);

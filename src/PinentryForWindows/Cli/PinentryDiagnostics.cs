@@ -198,10 +198,24 @@ internal static class PinentryDiagnostics {
         "stopped (start with: pfw broker start)"));
     }
 
-    var autostart = BrokerProcessManager.GetAutostartCommand();
+    checks.Add(AutostartCheck(BrokerProcessManager.GetAutostartCommand(), Environment.ProcessPath));
+  }
+
+  internal static DoctorCheck AutostartCheck(string? autostart, string? currentExecutable) {
     if (autostart is null) {
-      checks.Add(new DoctorCheck("WSL2 BRIDGE", "autostart", DoctorSeverity.Info, "not configured"));
-      return;
+      return new DoctorCheck("WSL2 BRIDGE", "autostart", DoctorSeverity.Info, "not configured");
+    }
+
+    if (currentExecutable is not null &&
+        BrokerProcessManager.LegacyAutostartDirectory(autostart, currentExecutable) is { } legacyDirectory) {
+      return new DoctorCheck("WSL2 BRIDGE", "autostart", DoctorSeverity.Warn,
+        "uses a command from before v2.2.0, so the broker does not start at sign-in; run pfw broker autostart enable",
+        "Update HKCU broker autostart entry to the current command",
+        _ =>
+        {
+          BrokerProcessManager.EnableAutostart(legacyDirectory, new BrokerOptions());
+          return Task.CompletedTask;
+        }, PfwErrorCode.AutostartEntryInvalid);
     }
 
     var exePath = ExtractQuotedPrefix(autostart);
@@ -213,10 +227,10 @@ internal static class PinentryDiagnostics {
         BrokerProcessManager.DisableAutostart();
         return Task.CompletedTask;
       };
-    checks.Add(new DoctorCheck("WSL2 BRIDGE", "autostart", valid ? DoctorSeverity.Ok : DoctorSeverity.Warn,
+    return new DoctorCheck("WSL2 BRIDGE", "autostart", valid ? DoctorSeverity.Ok : DoctorSeverity.Warn,
       valid ? "configured in HKCU Run" : $"points to missing executable ({exePath})",
       valid ? null : "Disable broken HKCU broker autostart entry",
-      fixAutostart, valid ? null : PfwErrorCode.AutostartEntryInvalid));
+      fixAutostart, valid ? null : PfwErrorCode.AutostartEntryInvalid);
   }
 
   private static void AddCertificateCheck(List<DoctorCheck> checks, string name, DateTime expiry,
@@ -374,14 +388,14 @@ internal static class PinentryDiagnostics {
     return end > 1 ? command[1..end] : null;
   }
 
-  private enum DoctorSeverity {
+  internal enum DoctorSeverity {
     Ok,
     Info,
     Warn,
     Fail
   }
 
-  private sealed record DoctorCheck(
+  internal sealed record DoctorCheck(
     string Section,
     string Name,
     DoctorSeverity Severity,

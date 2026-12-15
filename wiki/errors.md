@@ -316,7 +316,9 @@ To confirm, `pfw doctor` must show `(gpg-agent-extra)` next to the client. See
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` is inaccessible, broken, or belongs to another program. `pfw` does
 not change an entry it does not recognize.
 
-- Inspect the value in the Registry Editor and delete it if it is left over from an old installation.
+- If `pfw doctor` says that the entry uses a command from before v2.2.0, run `pfw doctor --fix`. The old
+  `--broker` form is no longer accepted, so the broker does not start at sign-in.
+- Otherwise, inspect the value in the Registry Editor and delete it if it is left over from an old installation.
 - Run `pfw broker autostart enable`.
 
 ## 5xx: GnuPG and gpg-agent
