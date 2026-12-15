@@ -3,6 +3,7 @@
 
 using System.Runtime.Versioning;
 using System.Text;
+using PinentryForWindows.Relay.Cli;
 using PinentryForWindows.Relay.Relay;
 
 namespace PinentryForWindows.Relay.Tests;
@@ -53,6 +54,10 @@ public sealed class AgentServiceManagerTests {
 
     var unit = AgentServiceManager.FormatSystemdUnit("/home/user/.local/bin/pfw-relay",
       "/run/user/1000/pfw/S.gpg-agent", "/home/user/.config/PinentryForWindows/relay");
+    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Ok,
+      RelayDoctorCommand.ServiceCheck(unit, "/home/user/.local/bin/pfw-relay").Severity);
+    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Warn,
+      RelayDoctorCommand.ServiceCheck(unit, "/home/user/.nix-profile/bin/pfw-relay").Severity);
     Assert.Contains(
       "ExecStart=\"/home/user/.local/bin/pfw-relay\" agent run \"/run/user/1000/pfw/S.gpg-agent\" --dir \"/home/user/.config/PinentryForWindows/relay\"",
       unit, StringComparison.Ordinal);

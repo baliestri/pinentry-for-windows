@@ -42,11 +42,10 @@ internal static partial class AgentServiceManager {
       return 0;
     }
 
-    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
     // A caller that captures the output waits until every copy of its pipes is closed, so the background process must
     // not keep them. A terminal or a log file stays attached: later connection errors are still worth seeing there.
     var detachErrors = IsPipe("/proc/self/fd/2");
-    var start = new ProcessStartInfo(executable) {
+    var start = new ProcessStartInfo(RelayExecutable.Path) {
       UseShellExecute = false,
       RedirectStandardInput = true,
       RedirectStandardOutput = true,
@@ -140,7 +139,7 @@ internal static partial class AgentServiceManager {
     var fullSocketPath = Path.GetFullPath(socketPath);
     AgentSocketRelay.ValidateSocketPath(fullSocketPath);
 
-    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
+    var executable = RelayExecutable.Path;
     var unitPath = SystemdUnitPath();
     var unitDirectory = Path.GetDirectoryName(unitPath) ??
                         throw new PfwException(PfwErrorCode.FileAccessFailed,
@@ -149,9 +148,11 @@ internal static partial class AgentServiceManager {
     await File.WriteAllTextAsync(unitPath, FormatSystemdUnit(executable, fullSocketPath, fullRelayDir), Encoding.UTF8,
       ct).ConfigureAwait(false);
 
+    // An installed service may still run with the previous options, and 'enable --now' leaves a running one alone.
     if (Directory.Exists("/run/systemd/system") &&
         await TryRunSystemctlAsync(ct, "--user", "daemon-reload").ConfigureAwait(false) &&
-        await TryRunSystemctlAsync(ct, "--user", "enable", "--now", SERVICE_NAME).ConfigureAwait(false)) {
+        await TryRunSystemctlAsync(ct, "--user", "enable", SERVICE_NAME).ConfigureAwait(false) &&
+        await TryRunSystemctlAsync(ct, "--user", "restart", SERVICE_NAME).ConfigureAwait(false)) {
       Console.WriteLine($"Installed and started systemd user service: {unitPath}");
       return 0;
     }
@@ -245,6 +246,14 @@ internal static partial class AgentServiceManager {
 
   internal static bool SystemdUnitExists()
     => File.Exists(SystemdUnitPath());
+
+  internal static string? TryReadSystemdUnit() {
+    try { return File.ReadAllText(SystemdUnitPath(), Encoding.UTF8); }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+  }
+
+  internal static bool UnitStarts(string unit, string executablePath)
+    => unit.Contains($"ExecStart={QuoteSystemdArg(executablePath)} ", StringComparison.Ordinal);
 
   internal static bool HasStalePidFile(string relayDirectory) {
     var fullDir = Path.GetFullPath(relayDirectory);

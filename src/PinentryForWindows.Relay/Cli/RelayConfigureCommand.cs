@@ -55,8 +55,7 @@ internal static class RelayConfigureCommand {
     if (activatePinentry) {
       var homeDir = await RelayDoctorCommand.TryResolveGpgHomeAsync(ct).ConfigureAwait(false) ??
                     throw new PfwException(PfwErrorCode.GpgConfNotFound);
-      var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
-      await RelayDoctorCommand.ConfigureLinuxPinentryAsync(homeDir, executable, ct).ConfigureAwait(false);
+      await RelayDoctorCommand.ConfigureLinuxPinentryAsync(homeDir, RelayExecutable.Path, ct).ConfigureAwait(false);
       AnsiConsole.MarkupLine("[green]Configured WSL gpg-agent.conf.[/]");
     }
 
@@ -75,14 +74,17 @@ internal static class RelayConfigureCommand {
 
   private static async Task<int> RunUndoAsync(ConfigureOptions options, CancellationToken ct) {
     var homeDir = await RelayDoctorCommand.TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
-    var executable = Environment.ProcessPath ?? string.Empty;
+    // Earlier releases recorded the process path even when the relay is started through a wrapper.
+    string[] executables = [
+      .. new[] { RelayExecutable.TryGetPath(), Environment.ProcessPath }.OfType<string>()
+    ];
     if (homeDir is not null) {
       var configPath = Path.Combine(homeDir, "gpg-agent.conf");
       if (File.Exists(configPath)) {
         var lines = await File.ReadAllLinesAsync(configPath, ct).ConfigureAwait(false);
         var updated = lines.Where(line =>
           !line.TrimStart().StartsWith("pinentry-program ", StringComparison.OrdinalIgnoreCase) ||
-          !line.Contains(executable, StringComparison.Ordinal)).ToArray();
+          !executables.Any(executable => line.Contains(executable, StringComparison.Ordinal))).ToArray();
         if (updated.Length != lines.Length) {
           var timestamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
           File.Copy(configPath, $"{configPath}.pfw-backup.{timestamp}", true);

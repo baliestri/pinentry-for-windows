@@ -64,7 +64,7 @@ internal static class RelayDoctorCommand {
     reportStatus?.Invoke("Checking environment...");
     var checks = new List<DoctorCheck> {
       new("ENVIRONMENT", "executable", DoctorSeverity.Ok,
-        $"{productVersion} ({Environment.ProcessPath ?? "unknown"})")
+        $"{productVersion} ({RelayExecutable.TryGetPath() ?? "unknown"})")
     };
 
     reportStatus?.Invoke("Checking relay identity and certificates...");
@@ -169,7 +169,7 @@ internal static class RelayDoctorCommand {
     }
 
     var configPath = Path.Combine(homeDir, "gpg-agent.conf");
-    var executable = Environment.ProcessPath ?? string.Empty;
+    var executable = RelayExecutable.TryGetPath() ?? string.Empty;
     string? configured = null;
     if (File.Exists(configPath)) {
       var lines = await File.ReadAllLinesAsync(configPath, ct).ConfigureAwait(false);
@@ -213,9 +213,18 @@ internal static class RelayDoctorCommand {
         "stopped (optional; start with: pfw-relay agent start)"));
     }
 
-    checks.Add(new DoctorCheck("AGENT RELAY", "systemd --user",
-      AgentServiceManager.SystemdUnitExists() ? DoctorSeverity.Ok : DoctorSeverity.Info,
-      AgentServiceManager.SystemdUnitExists() ? "pfw-agent-relay.service installed" : "not installed (optional)"));
+    checks.Add(ServiceCheck(AgentServiceManager.TryReadSystemdUnit(), RelayExecutable.TryGetPath()));
+  }
+
+  internal static DoctorCheck ServiceCheck(string? unit, string? executable) {
+    if (unit is null) {
+      return new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Info, "not installed (optional)");
+    }
+
+    return executable is null || AgentServiceManager.UnitStarts(unit, executable)
+      ? new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Ok, "pfw-agent-relay.service installed")
+      : new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Warn,
+        "pfw-agent-relay.service starts another pfw-relay; run pfw-relay agent service install again");
   }
 
   internal static async Task<string?> TryResolveGpgHomeAsync(CancellationToken ct) {
@@ -409,14 +418,14 @@ internal static class RelayDoctorCommand {
     }
   }
 
-  private enum DoctorSeverity {
+  internal enum DoctorSeverity {
     Ok,
     Info,
     Warn,
     Fail
   }
 
-  private sealed record DoctorCheck(
+  internal sealed record DoctorCheck(
     string Section,
     string Name,
     DoctorSeverity Severity,
