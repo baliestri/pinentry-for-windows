@@ -61,7 +61,7 @@ Assuming the WSL2 bridge is already paired (see [Add a WSL2 distribution](../REA
    `gpg-agent` once if it is not yet running). Pass `--gpg-extra-socket <path>` together with `--enable-gpg-agent` to
    override the socket file path explicitly, or use `pfw broker run --enable-gpg-agent` to run in the foreground.
 
-3. Confirm the client shows `(gpg-agent-extra approved)` in diagnostics:
+3. Confirm the client shows `(gpg-agent-extra)` in diagnostics:
 
    ```powershell
    pfw doctor
@@ -91,6 +91,11 @@ pfw-relay agent service install
 Pass an explicit `<socket-path>` and/or `--dir <relay-directory>` to override the defaults, or run
 `pfw-relay agent run` to stay in the foreground. The relay creates the parent directory with `0700` and the Unix
 socket with `0600`, refuses to overwrite an active listener, and removes the socket file on clean exit.
+
+If `gpg` cannot reach the agent, run `pfw-relay agent run` to see the error. The usual ones are
+[PFW201](errors.md#pfw201) (the broker certificate is not pinned in this distribution) and
+[PFW304](errors.md#pfw304) (the broker refused the connection, often for [PFW405](errors.md#pfw405), a missing
+`approve-agent`).
 
 To test directly in WSL2 (using a separate GnuPG home with **public keys only**):
 

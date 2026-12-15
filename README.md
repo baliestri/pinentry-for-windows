@@ -296,6 +296,9 @@ To remove the optional persistent cache credential and all its entries, run:
 
 ## Troubleshooting
 
+Every error carries a code such as `PFW201`, with its cause and fix. Look it up in the
+[error code reference](wiki/errors.md), which also translates messages from older releases.
+
 | What you see                          | What to check                                                                                                                                                                                                            |
 | :------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No prompt on Windows                  | Run `pfw doctor` (or `pfw doctor --fix`) using your installed path, check the Windows `gpg-agent.conf`, then restart that agent with `gpgconf --kill gpg-agent`.                                                         |
@@ -406,7 +409,7 @@ reads its own environment; setting the variable in Windows does not turn it on i
 running, restart that environment's agent so its next pinentry child inherits the variable. Extra events go only to
 stderr and contain fixed lifecycle/cache categories, never Assuan payloads, passphrases, key descriptions, grips, or
 certificate contents. With the variable unset (or any value other than `1`), these extra events are disabled; normal
-error categories still appear on stderr.
+[coded errors](wiki/errors.md) still appear on stderr.
 
 ```powershell
 $env:PFW_VERBOSE = '1' # Windows shell starting pfw.exe or its broker
