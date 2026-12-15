@@ -2,29 +2,25 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Security.Authentication;
 using System.Security.Cryptography;
+using PinentryForWindows.Errors;
 using PinentryForWindows.Relay.Diagnostics;
 using PinentryForWindows.Relay.Security;
-using PinentryForWindows.Relay.Transport;
 
 namespace PinentryForWindows.Relay.Relay;
 
 [SupportedOSPlatform("linux")]
 internal static class AgentSocketRelay {
-  private const int PORT = 44986;
   private const int MAX_SESSIONS = 8;
   private const int BUFFER_SIZE = 4096;
-  private readonly static TimeSpan ConnectionBudget = TimeSpan.FromSeconds(15);
 
   public static async Task RunAsync(RelayIdentity identity, string socketPath, CancellationToken ct,
     Func<CancellationToken, Task<Stream>>? connectBrokerAsync = null) {
     if (!OperatingSystem.IsLinux()) {
-      throw new PlatformNotSupportedException("Agent socket relay requires Linux under WSL2.");
+      throw new PfwException(PfwErrorCode.UnsupportedPlatform);
     }
 
     var fullSocketPath = Path.GetFullPath(socketPath);
@@ -36,7 +32,7 @@ internal static class AgentSocketRelay {
     VerboseLog.Write(VerboseEvent.IdentityLoaded);
 
     var parentDirectory = Path.GetDirectoryName(fullSocketPath) ??
-                          throw new ArgumentException("Invalid Unix socket path.", nameof(socketPath));
+                          throw new PfwException(PfwErrorCode.SocketPathInvalid);
     Directory.CreateDirectory(parentDirectory);
     File.SetUnixFileMode(parentDirectory,
       UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -120,14 +116,10 @@ internal static class AgentSocketRelay {
 
   internal static void ValidateSocketPath(string fullSocketPath) {
     if (string.IsNullOrWhiteSpace(fullSocketPath) ||
-        !fullSocketPath.StartsWith('/')) {
-      throw new ArgumentException("Unix socket path must be an absolute Linux path.", nameof(fullSocketPath));
-    }
-
-    if (string.Equals(fullSocketPath, "/mnt", StringComparison.Ordinal) ||
+        !fullSocketPath.StartsWith('/') ||
+        string.Equals(fullSocketPath, "/mnt", StringComparison.Ordinal) ||
         fullSocketPath.StartsWith("/mnt/", StringComparison.Ordinal)) {
-      throw new UnauthorizedAccessException(
-        "Agent Unix socket must reside on the Linux filesystem, not under /mnt/.");
+      throw new PfwException(PfwErrorCode.SocketPathInvalid);
     }
   }
 
@@ -142,8 +134,7 @@ internal static class AgentSocketRelay {
 
       if (first == localToRemote) {
         try { await remoteToLocal.WaitAsync(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false); }
-        catch (Exception error) when (error is OperationCanceledException or TimeoutException or IOException
-                                        or SocketException or ObjectDisposedException) { }
+        catch (Exception error) when (IsTeardownError(error)) { }
       }
     }
     finally {
@@ -152,10 +143,13 @@ internal static class AgentSocketRelay {
         await Task.WhenAll(localToRemote, remoteToLocal)
           .WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None).ConfigureAwait(false);
       }
-      catch (Exception error) when (error is OperationCanceledException or TimeoutException or IOException
-                                      or SocketException or ObjectDisposedException) { }
+      catch (Exception error) when (IsTeardownError(error)) { }
     }
   }
+
+  private static bool IsTeardownError(Exception error)
+    => error is OperationCanceledException or TimeoutException or IOException or SocketException
+      or ObjectDisposedException or PfwException;
 
   private static async Task EnsureSocketPathAvailableAsync(string fullSocketPath, CancellationToken ct) {
     if (!File.Exists(fullSocketPath)) {
@@ -167,7 +161,7 @@ internal static class AgentSocketRelay {
     timeout.CancelAfter(TimeSpan.FromMilliseconds(200));
     try {
       await probe.ConnectAsync(new UnixDomainSocketEndPoint(fullSocketPath), timeout.Token).ConfigureAwait(false);
-      throw new InvalidOperationException("Another process is already listening on the requested agent socket.");
+      throw new PfwException(PfwErrorCode.SocketInUse);
     }
     catch (Exception error) when
       (error is SocketException or OperationCanceledException && !ct.IsCancellationRequested) {
@@ -178,65 +172,41 @@ internal static class AgentSocketRelay {
   private static async Task HandleClientAsync(Socket client, RelayIdentity identity,
     Func<CancellationToken, Task<Stream>>? connectBrokerAsync, CancellationToken ct) {
     using (client) {
-      var local = new NetworkStream(client, false);
-      await using var localScope = local.ConfigureAwait(false);
+      // Startup checks connect and leave without sending anything; they need no broker session.
+      if (client.Poll(0, SelectMode.SelectRead) &&
+          client.Available == 0) {
+        return;
+      }
 
       try {
         var broker = connectBrokerAsync is not null
           ? await connectBrokerAsync(ct).ConfigureAwait(false)
           : await ConnectBrokerViaVsockAsync(identity, ct).ConfigureAwait(false);
-        await using var brokerScope = broker.ConfigureAwait(false);
-        await PumpRawAsync(local, broker, ct).ConfigureAwait(false);
-        VerboseLog.Write(VerboseEvent.AgentSessionFinished);
+        var session = new BrokerSessionStream(broker);
+        await using var sessionScope = session.ConfigureAwait(false);
+        await RunSessionAsync(client, session, ct).ConfigureAwait(false);
       }
-      catch (Exception error) when (error is AuthenticationException or IOException or SocketException or
-                                      OperationCanceledException or TimeoutException or IdentityExpiredException) {
-        await Console.Error.WriteLineAsync($"Relay agent connection closed: {error.GetType().Name}.")
-          .ConfigureAwait(false);
-      }
+      catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+      catch (Exception error) { PfwErrorReporter.Report(error, false); }
     }
   }
 
+  private static async Task RunSessionAsync(Socket client, BrokerSessionStream broker, CancellationToken ct) {
+    var local = new NetworkStream(client, false);
+    await using var localScope = local.ConfigureAwait(false);
+    try { await PumpRawAsync(local, broker, ct).ConfigureAwait(false); }
+    catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException) {
+      // Broker failures arrive coded, so only the local client can have left here.
+    }
+
+    VerboseLog.Write(VerboseEvent.AgentSessionFinished);
+  }
+
   private static async Task<Stream> ConnectBrokerViaVsockAsync(RelayIdentity identity, CancellationToken ct) {
-    identity.EnsureCurrent();
+    identity.EnsureReadyToConnect();
     using var clientCertificate = identity.LoadClientCertificate();
-
-    var elapsed = Stopwatch.StartNew();
-    Socket? socket = null;
-    VerboseLog.Write(VerboseEvent.VsockConnecting);
-    while (socket is null &&
-           elapsed.Elapsed < ConnectionBudget) {
-      ct.ThrowIfCancellationRequested();
-      try {
-        var remaining = ConnectionBudget - elapsed.Elapsed;
-        socket = VsockConnector.Connect(PORT,
-          remaining < TimeSpan.FromSeconds(2) ? remaining : TimeSpan.FromSeconds(2), ct);
-      }
-      catch (Exception error) when
-        (error is SocketException or TimeoutException && elapsed.Elapsed < ConnectionBudget) {
-        await Task.Delay(TimeSpan.FromMilliseconds(200), ct).ConfigureAwait(false);
-      }
-    }
-
-    if (socket is null) {
-      throw new TimeoutException("Broker was not available within the connection budget.");
-    }
-
-    VerboseLog.Write(VerboseEvent.VsockConnected);
-    var network = new VsockStream(socket);
-    try {
-      using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
-      handshake.CancelAfter(TimeSpan.FromSeconds(10));
-      var secure = await RelayTls.AuthenticateAsync(network, identity, clientCertificate, handshake.Token,
-        RelayTls.GpgAgentExtraProtocol).ConfigureAwait(false);
-      VerboseLog.Write(VerboseEvent.TlsAuthenticated);
-      return new OwnedTransportStream(secure, socket);
-    }
-    catch {
-      await network.DisposeAsync().ConfigureAwait(false);
-      socket.Dispose();
-      throw;
-    }
+    return await BrokerConnector.ConnectAsync(identity, clientCertificate, ct, RelayTls.GpgAgentExtraProtocol)
+      .ConfigureAwait(false);
   }
 
   private static async Task CopyStreamAsync(Stream source, Stream destination, CancellationToken ct) {
@@ -253,56 +223,5 @@ internal static class AgentSocketRelay {
       }
     }
     finally { CryptographicOperations.ZeroMemory(buffer); }
-  }
-
-  private sealed class OwnedTransportStream(Stream inner, Socket socket) : Stream {
-    public override bool CanRead => inner.CanRead;
-    public override bool CanSeek => false;
-    public override bool CanWrite => inner.CanWrite;
-    public override long Length => throw new NotSupportedException();
-
-    public override long Position {
-      get => throw new NotSupportedException();
-      set => throw new NotSupportedException();
-    }
-
-    public override void Flush()
-      => inner.Flush();
-
-    public override Task FlushAsync(CancellationToken cancellationToken)
-      => inner.FlushAsync(cancellationToken);
-
-    public override int Read(byte[] buffer, int offset, int count)
-      => inner.Read(buffer, offset, count);
-
-    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-      => inner.ReadAsync(buffer, cancellationToken);
-
-    public override long Seek(long offset, SeekOrigin origin)
-      => throw new NotSupportedException();
-
-    public override void SetLength(long value)
-      => throw new NotSupportedException();
-
-    public override void Write(byte[] buffer, int offset, int count)
-      => inner.Write(buffer, offset, count);
-
-    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-      => inner.WriteAsync(buffer, cancellationToken);
-
-    protected override void Dispose(bool disposing) {
-      if (disposing) {
-        inner.Dispose();
-        socket.Dispose();
-      }
-
-      base.Dispose(disposing);
-    }
-
-    public override async ValueTask DisposeAsync() {
-      await inner.DisposeAsync().ConfigureAwait(false);
-      socket.Dispose();
-      await base.DisposeAsync().ConfigureAwait(false);
-    }
   }
 }

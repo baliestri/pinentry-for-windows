@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text;
+using PinentryForWindows.Errors;
 using PinentryForWindows.Relay.Relay;
 using PinentryForWindows.Relay.Security;
 using Spectre.Console;
@@ -16,7 +17,7 @@ internal static class RelayConfigureCommand {
 
   public static async Task<int> RunAsync(string[] args, string defaultRelayDir, CancellationToken ct) {
     if (!TryParseOptions(args, defaultRelayDir, out var options)) {
-      await Console.Error.WriteLineAsync("Invalid configure options.").ConfigureAwait(false);
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw-relay configure --help");
       return 2;
     }
 
@@ -53,9 +54,8 @@ internal static class RelayConfigureCommand {
                              true, options.AssumeYes);
     if (activatePinentry) {
       var homeDir = await RelayDoctorCommand.TryResolveGpgHomeAsync(ct).ConfigureAwait(false) ??
-                    throw new InvalidOperationException("gpgconf not found in PATH.");
-      var executable = Environment.ProcessPath ??
-                       throw new InvalidOperationException("Current executable path could not be determined.");
+                    throw new PfwException(PfwErrorCode.GpgConfNotFound);
+      var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
       await RelayDoctorCommand.ConfigureLinuxPinentryAsync(homeDir, executable, ct).ConfigureAwait(false);
       AnsiConsole.MarkupLine("[green]Configured WSL gpg-agent.conf.[/]");
     }

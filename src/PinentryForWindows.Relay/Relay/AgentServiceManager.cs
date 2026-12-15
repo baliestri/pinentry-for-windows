@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using PinentryForWindows.Errors;
 using PinentryForWindows.Relay.Security;
 
 namespace PinentryForWindows.Relay.Relay;
@@ -41,29 +42,57 @@ internal static partial class AgentServiceManager {
       return 0;
     }
 
-    var executable = Environment.ProcessPath ??
-                     throw new InvalidOperationException("Current executable path could not be determined.");
-    var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
+    // A caller that captures the output waits until every copy of its pipes is closed, so the background process must
+    // not keep them. A terminal or a log file stays attached: later connection errors are still worth seeing there.
+    var detachErrors = IsPipe("/proc/self/fd/2");
+    var start = new ProcessStartInfo(executable) {
+      UseShellExecute = false,
+      RedirectStandardInput = true,
+      RedirectStandardOutput = true,
+      RedirectStandardError = detachErrors
+    };
     start.ArgumentList.Add("agent");
     start.ArgumentList.Add("run");
     start.ArgumentList.Add(fullSocketPath);
     start.ArgumentList.Add("--dir");
     start.ArgumentList.Add(fullRelayDir);
 
-    using var process = Process.Start(start) ??
-                        throw new InvalidOperationException("Agent relay process could not be started.");
+    using var process = Process.Start(start) ?? throw new PfwException(PfwErrorCode.AgentRelayStartFailed);
     WritePidRecord(fullRelayDir, new AgentPidRecord(process.Id, fullSocketPath));
 
     var ready = await WaitForSocketReadyAsync(process, fullSocketPath, ct).ConfigureAwait(false);
     if (!ready) {
       DeletePidFile(fullRelayDir);
-      throw new InvalidOperationException(process.HasExited
-        ? $"Agent relay exited immediately with code {process.ExitCode}."
-        : "Agent relay did not start listening within the startup timeout.");
+      if (detachErrors &&
+          process.HasExited) {
+        await Console.Error.WriteAsync(await process.StandardError.ReadToEndAsync(ct).ConfigureAwait(false))
+          .ConfigureAwait(false);
+      }
+
+      throw new PfwException(PfwErrorCode.AgentRelayStartFailed, process.HasExited
+        ? string.Create(CultureInfo.InvariantCulture,
+          $"the background process exited right away with code {process.ExitCode}; its own error is shown above")
+        : "the background process did not open its socket within 3 seconds");
     }
 
     Console.WriteLine($"Agent relay started (PID {process.Id}, socket {fullSocketPath}).");
+    if (!identity.IsBrokerPinned) {
+      // The relay picks the pin up on the next connection, so starting before pairing stays possible.
+      PfwErrorReporter.Report(PfwErrorCode.BrokerNotPinned,
+        "the relay is running, but connections will fail until a broker certificate is pinned");
+    }
+
     return 0;
+  }
+
+  private static bool IsPipe(string descriptorPath) {
+    try {
+      return new FileInfo(descriptorPath).LinkTarget is { } target &&
+             (target.StartsWith("pipe:", StringComparison.Ordinal) ||
+              target.StartsWith("socket:", StringComparison.Ordinal));
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
   }
 
   public static async Task<int> StopAsync(string relayDirectory, CancellationToken ct) {
@@ -111,11 +140,11 @@ internal static partial class AgentServiceManager {
     var fullSocketPath = Path.GetFullPath(socketPath);
     AgentSocketRelay.ValidateSocketPath(fullSocketPath);
 
-    var executable = Environment.ProcessPath ??
-                     throw new InvalidOperationException("Current executable path could not be determined.");
+    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
     var unitPath = SystemdUnitPath();
     var unitDirectory = Path.GetDirectoryName(unitPath) ??
-                        throw new InvalidOperationException("Could not determine systemd user unit directory.");
+                        throw new PfwException(PfwErrorCode.FileAccessFailed,
+                          "the systemd user unit directory could not be determined");
     Directory.CreateDirectory(unitDirectory);
     await File.WriteAllTextAsync(unitPath, FormatSystemdUnit(executable, fullSocketPath, fullRelayDir), Encoding.UTF8,
       ct).ConfigureAwait(false);

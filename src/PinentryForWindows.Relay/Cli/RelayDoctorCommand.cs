@@ -7,6 +7,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using PinentryForWindows.Errors;
 using PinentryForWindows.Relay.Relay;
 using PinentryForWindows.Relay.Security;
 using Spectre.Console;
@@ -79,7 +80,7 @@ internal static class RelayDoctorCommand {
     if (string.Equals(relayDir, "/mnt", StringComparison.Ordinal) ||
         relayDir.StartsWith("/mnt/", StringComparison.Ordinal)) {
       checks.Add(new DoctorCheck("RELAY IDENTITY", "directory", DoctorSeverity.Fail,
-        "must live on the Linux filesystem, not under /mnt/"));
+        "must live on the Linux filesystem, not under /mnt/", Code: PfwErrorCode.RelayPermissionsTooBroad));
       return;
     }
 
@@ -93,7 +94,7 @@ internal static class RelayDoctorCommand {
         {
           identity.Create();
           return Task.CompletedTask;
-        }));
+        }, PfwErrorCode.RelayIdentityMissing));
       return;
     }
 
@@ -114,9 +115,10 @@ internal static class RelayDoctorCommand {
           File.SetUnixFileMode(relayDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
           File.SetUnixFileMode(identity.PrivateKeyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
           return Task.CompletedTask;
-        }));
+        },
+      keyModeOk && dirModeOk ? null : PfwErrorCode.RelayPermissionsTooBroad));
 
-    AddCertCheck(checks, "client certificate", identity.PublicCertificatePath,
+    AddCertCheck(checks, "client certificate", identity.PublicCertificatePath, PfwErrorCode.RelayCertificateExpired,
       "Renew expired client certificate",
       _ =>
       {
@@ -126,15 +128,15 @@ internal static class RelayDoctorCommand {
 
     var brokerCertPath = Path.Combine(relayDir, "broker.cer");
     if (File.Exists(brokerCertPath)) {
-      AddCertCheck(checks, "pinned broker certificate", brokerCertPath);
+      AddCertCheck(checks, "pinned broker certificate", brokerCertPath, PfwErrorCode.PinnedBrokerExpired);
     }
     else {
       checks.Add(new DoctorCheck("RELAY IDENTITY", "pinned broker certificate", DoctorSeverity.Warn,
-        "not pinned yet (run: pfw-relay identity trust-broker <broker.cer>)"));
+        "not pinned yet (run: pfw-relay identity trust-broker <broker.cer>)", Code: PfwErrorCode.BrokerNotPinned));
     }
   }
 
-  private static void AddCertCheck(List<DoctorCheck> checks, string name, string certPath,
+  private static void AddCertCheck(List<DoctorCheck> checks, string name, string certPath, PfwErrorCode expiredCode,
     string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null) {
     try {
       using var cert = X509CertificateLoader.LoadCertificateFromFile(certPath);
@@ -143,7 +145,7 @@ internal static class RelayDoctorCommand {
       var date = expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
       if (expiry <= now) {
         checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Fail, $"expired on {date}",
-          expiredFixDescription, expiredFix));
+          expiredFixDescription, expiredFix, expiredCode));
       }
       else if (expiry <= now.AddDays(30)) {
         checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Warn, $"expires on {date}"));
@@ -152,15 +154,17 @@ internal static class RelayDoctorCommand {
         checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Ok, $"valid until {date}"));
       }
     }
-    catch (Exception error) when (error is IOException or CryptographicException) {
-      checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Fail, "certificate file could not be read"));
+    catch (Exception error) when (error is IOException or CryptographicException or UnauthorizedAccessException) {
+      checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Fail, "certificate file could not be read",
+        Code: PfwErrorCode.CertificateUnreadable));
     }
   }
 
   private static async Task AddGnuPgCheckAsync(List<DoctorCheck> checks, string relayDir, CancellationToken ct) {
     var homeDir = await TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
     if (homeDir is null) {
-      checks.Add(new DoctorCheck("WSL GNUPG", "gpgconf", DoctorSeverity.Warn, "not found in PATH"));
+      checks.Add(new DoctorCheck("WSL GNUPG", "gpgconf", DoctorSeverity.Warn, "not found in PATH",
+        Code: PfwErrorCode.GpgConfNotFound));
       return;
     }
 
@@ -377,14 +381,19 @@ internal static class RelayDoctorCommand {
         var fixTag = check.FixAsync is not null && check.Severity is DoctorSeverity.Warn or DoctorSeverity.Fail
           ? " [dim](fixable)[/]"
           : string.Empty;
+        var codeTag = check.Code is { } code ? $" [dim]{PfwErrorReporter.CodeText(code)}[/]" : string.Empty;
         grid.AddRow(
           new Markup(symbol),
           new Markup($"[darkorange]{Markup.Escape(check.Name)}[/]"),
-          new Markup($"[{detailStyle}]{Markup.Escape(check.Details)}[/]{fixTag}"));
+          new Markup($"[{detailStyle}]{Markup.Escape(check.Details)}[/]{codeTag}{fixTag}"));
       }
 
       console.Write(grid);
       console.WriteLine();
+    }
+
+    if (checks.Any(static check => check.Code is not null)) {
+      console.MarkupLine($"[dim]Look up PFW codes at {Markup.Escape(PfwErrorReporter.WIKI_URL)}[/]");
     }
 
     var failures = checks.Count(static c => c.Severity == DoctorSeverity.Fail);
@@ -413,5 +422,6 @@ internal static class RelayDoctorCommand {
     DoctorSeverity Severity,
     string Details,
     string? FixDescription = null,
-    Func<CancellationToken, Task>? FixAsync = null);
+    Func<CancellationToken, Task>? FixAsync = null,
+    PfwErrorCode? Code = null);
 }
