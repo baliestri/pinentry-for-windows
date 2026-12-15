@@ -185,13 +185,13 @@ with OpenSSL but is not one.
 
 ### PFW213
 
-**This client certificate is not paired.** Access to `gpg-agent` can only be given to a paired client. This also happens
+**This client certificate is not paired.** Access to `gpg-agent` or to SSH keys can only be given to a paired client. This also happens
 when the relay certificate was renewed and Windows still has the previous one.
 
 - First pairing: `pfw client approve <client.cer> wsl:<distro>`.
 - After a renewal: `pfw client replace <client.cer> wsl:<distro>`.
 
-Then run `pfw client approve-agent <client.cer>` again.
+Then run `pfw client approve-agent <client.cer>` or `pfw client approve-ssh <client.cer>` again.
 
 ### PFW214
 
@@ -242,8 +242,8 @@ support. Containers may also block this socket family; see
 specific code.
 
 - Run `pfw doctor` and `pfw-relay doctor`, and fix the certificate problems they show.
-- On the broker side, this code is also recorded when a relay asks for `gpg-agent` and forwarding is off. The relay
-  shows [PFW505](#pfw505) in that case.
+- On the broker side, this code is also recorded when a relay asks for `gpg-agent` or SSH and that forwarding is off.
+  The relay shows [PFW505](#pfw505) or [PFW510](#pfw510) in that case.
 
 ### PFW304
 
@@ -254,7 +254,10 @@ reason, but Windows can: run `pfw doctor` there and look at the last broker erro
 | ------------------- | -------------------------------------------------------- |
 | [PFW404](#pfw404)   | This distribution is not paired, or its pairing expired  |
 | [PFW405](#pfw405)   | It is paired, but has no access to `gpg-agent`           |
+| [PFW408](#pfw408)   | It is paired, but cannot use the Windows SSH keys        |
 | [PFW503](#pfw503)   | The Windows `gpg-agent` is unavailable                   |
+| [PFW509](#pfw509)   | The Windows SSH agent is unavailable                     |
+| [PFW511](#pfw511)   | The SSH agent pipe belongs to another user               |
 
 ### PFW305
 
@@ -321,7 +324,17 @@ not change an entry it does not recognize.
 - Otherwise, inspect the value in the Registry Editor and delete it if it is left over from an old installation.
 - Run `pfw broker autostart enable`.
 
-## 5xx: GnuPG and gpg-agent
+### PFW408
+
+**A WSL client was refused: no SSH access.** The distribution is paired, but use of the Windows SSH keys is a separate
+permission; the relay shows [PFW304](#pfw304).
+
+- To allow it, run `pfw client approve-ssh <client.cer>`. No restart is needed.
+- After `pfw client replace`, this permission must be granted again.
+
+See [Using Windows-Hosted SSH Keys](wsl-windows-ssh-agent.md) for what this permission allows.
+
+## 5xx: GnuPG, gpg-agent and SSH agent
 
 ### PFW501
 
@@ -374,7 +387,35 @@ file found has another format.
 
 **The agent relay could not be started** in the background.
 
-- Run `pfw-relay agent run` to see the error in the terminal.
+- Run `pfw-relay agent run` to see the error in the terminal. Add `--ssh` if you use it.
+
+### PFW509
+
+**The Windows SSH agent could not be reached.** Nothing answers on `\\.\pipe\openssh-ssh-agent`, or the agent closed the
+connection without a valid answer.
+
+1. On Windows, run `ssh-add -l`. It must list your key.
+2. If it cannot connect, follow
+   [Prepare the agent on Windows](wsl-windows-ssh-agent.md#1-prepare-the-agent-on-windows). If it worked before, GnuPG
+   may have [stopped serving SSH](wsl-windows-ssh-agent.md#limits): restart it.
+3. If you use `--ssh-agent-pipe`, check the name.
+
+### PFW510
+
+**The broker is not forwarding the SSH agent.** It is running without `--enable-ssh-agent`, or its version does not
+support it.
+
+- On Windows, run `pfw broker stop` and `pfw broker start --enable-ssh-agent`. Add `--enable-gpg-agent` if you use it.
+- If it starts with Windows, pass the same options to `pfw broker autostart enable`.
+- If the option is refused, update Pinentry for Windows.
+
+### PFW511
+
+**The SSH agent pipe belongs to another user.** Its owner is not you, SYSTEM or Administrators. Another program may have
+created the pipe to pose as the agent, so the broker sent nothing to it.
+
+- Find and close the program that created the pipe, then start your agent again.
+- If you use `--ssh-agent-pipe`, check the name.
 
 ## 6xx: Prompt and cache
 

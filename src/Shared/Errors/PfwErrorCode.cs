@@ -49,8 +49,9 @@ internal enum PfwErrorCode {
   ClientRejectedNoAgentAccess = 405,
   BrokerSessionFailed = 406,
   AutostartEntryInvalid = 407,
+  ClientRejectedNoSshAccess = 408,
 
-  // 5xx: GnuPG and gpg-agent
+  // 5xx: GnuPG, gpg-agent and ssh-agent
   GpgConfNotFound = 501,
   GpgConfFailed = 502,
   AgentSocketUnavailable = 503,
@@ -59,6 +60,9 @@ internal enum PfwErrorCode {
   SocketPathInvalid = 506,
   SocketInUse = 507,
   AgentRelayStartFailed = 508,
+  SshAgentUnavailable = 509,
+  SshForwardingDisabled = 510,
+  SshAgentPipeUntrusted = 511,
 
   // 6xx: prompt and cache
   WindowsSecurityFailed = 601,

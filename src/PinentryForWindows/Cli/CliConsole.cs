@@ -110,6 +110,7 @@ internal static class CliConsole {
           ("[darkorange]--distro[/] [yellow]<NAME>[/]", "WSL distribution name when pairing"),
           ("[darkorange]--relay-cert[/] [yellow]<PATH>[/]", "Path to the WSL relay client.cer"),
           ("[darkorange]--enable-gpg-agent[/]", "Approve and enable S.gpg-agent.extra forwarding"),
+          ("[darkorange]--enable-ssh-agent[/]", "Approve and enable use of the Windows SSH keys"),
           ("[darkorange]--autostart[/]", "Enable HKCU sign-in autostart for the broker"),
           ("[darkorange]--start[/]", "Start the background broker immediately"),
           ("[darkorange]--no-restart-agent[/]", "Skip restarting gpg-agent"),
@@ -143,15 +144,19 @@ internal static class CliConsole {
       ("[darkorange]init[/] [yellow][[<DIR>]][/]", "Create or load the Windows broker identity"),
       ("[darkorange]renew[/] [yellow][[<DIR>]][/]", "Renew the broker certificate while keeping paired clients"),
       ("[darkorange]reset[/] [yellow][[<DIR>]][/]", "Remove local broker identity and paired clients"),
-      ("[darkorange]run[/] [yellow][[<DIR>]][/] [darkorange]--enable-gpg-agent[/]", "Run the broker in the foreground"),
-      ("[darkorange]start[/] [yellow][[<DIR>]][/] [darkorange]--enable-gpg-agent[/]",
-        "Start the broker hidden in the background"),
+      ("[darkorange]run[/] [yellow][[<DIR>]] [[OPTIONS]][/]", "Run the broker in the foreground"),
+      ("[darkorange]start[/] [yellow][[<DIR>]] [[OPTIONS]][/]", "Start the broker hidden in the background"),
       ("[darkorange]stop[/] [yellow][[<DIR>]][/]", "Stop the background broker"),
       ("[darkorange]status[/] [yellow][[<DIR>]][/]", "Check if the background broker is running"),
-      ("[darkorange]autostart enable[/] [yellow][[<DIR>]][/]",
-        "Enable HKCU sign-in autostart (supports --enable-gpg-agent)"),
+      ("[darkorange]autostart enable[/] [yellow][[<DIR>]] [[OPTIONS]][/]", "Enable HKCU sign-in autostart"),
       ("[darkorange]autostart disable[/]", "Remove HKCU sign-in autostart"),
       ("[darkorange]vm-id[/] [yellow]<DISTRO>[/]", "Print the running WSL2 VM ID for a distribution")
+    ]);
+    WriteList(console, "Options for run, start and autostart enable:", [
+      ("[darkorange]--enable-gpg-agent[/]", "Forward S.gpg-agent.extra to clients with approve-agent"),
+      ("[darkorange]--gpg-extra-socket[/] [yellow]<PATH>[/]", "Override the S.gpg-agent.extra socket file"),
+      ("[darkorange]--enable-ssh-agent[/]", "Let clients with approve-ssh use the Windows SSH keys"),
+      ("[darkorange]--ssh-agent-pipe[/] [yellow]<NAME>[/]", "Override the SSH agent pipe (openssh-ssh-agent)")
     ]);
   }
 
@@ -162,10 +167,12 @@ internal static class CliConsole {
     WriteList(console, "Subcommands:", [
       ("[darkorange]approve[/] [yellow]<CERT> <ORIGIN>[/]", "Pair a WSL2 client certificate (e.g. wsl:archlinux)"),
       ("[darkorange]replace[/] [yellow]<CERT> <ORIGIN>[/]",
-        "Replace a renewed client certificate (drops agent approval)"),
+        "Replace a renewed client certificate (drops agent and SSH approval)"),
       ("[darkorange]revoke[/] [yellow]<CERT>[/]", "Revoke a paired client certificate"),
       ("[darkorange]approve-agent[/] [yellow]<CERT>[/]", "Allow a paired client to reach Windows S.gpg-agent.extra"),
-      ("[darkorange]revoke-agent[/] [yellow]<CERT>[/]", "Revoke S.gpg-agent.extra access while keeping pinentry")
+      ("[darkorange]revoke-agent[/] [yellow]<CERT>[/]", "Revoke S.gpg-agent.extra access while keeping pinentry"),
+      ("[darkorange]approve-ssh[/] [yellow]<CERT>[/]", "Allow a paired client to use the Windows SSH keys"),
+      ("[darkorange]revoke-ssh[/] [yellow]<CERT>[/]", "Revoke use of the Windows SSH keys while keeping pinentry")
     ]);
     WriteList(console, "Options:", [
       ("[darkorange]--broker-dir[/] [yellow]<DIR>[/]", "Override the default broker directory")

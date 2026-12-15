@@ -658,7 +658,8 @@ function Get-OwnedBrokerStartup {
   foreach ($path in $InstalledPaths) {
     # Releases before v2.2.0 registered '--broker "<dir>"'; an upgraded machine may still have that entry.
     $pattern = '^"' + [regex]::Escape($path) + '" (?:broker start|--broker) "(?<directory>[^"]+)"' +
-      '(?: --enable-gpg-agent(?: --gpg-extra-socket "[^"]+")?)?$'
+      '(?: --enable-gpg-agent(?: --gpg-extra-socket "[^"]+")?)?' +
+      '(?: --enable-ssh-agent(?: --ssh-agent-pipe "[^"]+")?)?$'
     $match = [regex]::Match($Value, $pattern, 'IgnoreCase, CultureInvariant')
     if (-not $match.Success) {
       continue

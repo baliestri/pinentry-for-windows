@@ -12,9 +12,11 @@ namespace PinentryForWindows.Broker;
 internal static class BrokerTls {
   public static async Task<AuthenticatedBrokerStream> AuthenticateAsync(Stream transport,
     X509Certificate2 serverCertificate, BrokerIdentity identity, CancellationToken ct,
-    bool allowGpgAgentExtra = false) {
+    BrokerOptions? options = null) {
+    var enabled = options ?? new BrokerOptions();
     string? origin = null;
     var agentApproved = false;
+    var sshApproved = false;
     var clientRefused = false;
     var stream = new SslStream(transport, false, (_, certificate, _, _) =>
     {
@@ -32,6 +34,7 @@ internal static class BrokerTls {
         }
 
         agentApproved = identity.IsAgentClientApproved(publicCertificate);
+        sshApproved = identity.IsSshClientApproved(publicCertificate);
         clientRefused = false;
         return true;
       }
@@ -41,24 +44,20 @@ internal static class BrokerTls {
     });
 
     try {
-      var protocols = allowGpgAgentExtra
-        ? new List<SslApplicationProtocol> { BrokerProtocols.Pinentry, BrokerProtocols.GpgAgentExtra }
-        : new List<SslApplicationProtocol> { BrokerProtocols.Pinentry };
-
       await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions {
         ServerCertificate = serverCertificate,
         ClientCertificateRequired = true,
         EnabledSslProtocols = SslProtocols.Tls13,
         AllowRenegotiation = false,
         CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
-        ApplicationProtocols = protocols
+        ApplicationProtocols = OfferedProtocols(enabled)
       }, ct).ConfigureAwait(false);
 
       if (origin is null) {
         throw new PfwException(PfwErrorCode.ClientRejectedNotPaired);
       }
 
-      var channel = ResolveChannel(stream.NegotiatedApplicationProtocol, allowGpgAgentExtra, agentApproved);
+      var channel = ResolveChannel(stream.NegotiatedApplicationProtocol, enabled, agentApproved, sshApproved);
       return new AuthenticatedBrokerStream(stream, origin, channel);
     }
     catch (Exception error) {
@@ -72,21 +71,44 @@ internal static class BrokerTls {
     }
   }
 
-  private static BrokerChannel ResolveChannel(SslApplicationProtocol negotiated, bool allowGpgAgentExtra,
-    bool agentApproved) {
+  private static List<SslApplicationProtocol> OfferedProtocols(BrokerOptions options) {
+    var protocols = new List<SslApplicationProtocol> { BrokerProtocols.Pinentry };
+    if (options.EnableGpgAgent) {
+      protocols.Add(BrokerProtocols.GpgAgentExtra);
+    }
+
+    if (options.EnableSshAgent) {
+      protocols.Add(BrokerProtocols.SshAgent);
+    }
+
+    return protocols;
+  }
+
+  private static BrokerChannel ResolveChannel(SslApplicationProtocol negotiated, BrokerOptions options,
+    bool agentApproved, bool sshApproved) {
     if (negotiated.Protocol.IsEmpty ||
         negotiated == BrokerProtocols.Pinentry) {
       return BrokerChannel.Pinentry;
     }
 
     if (negotiated == BrokerProtocols.GpgAgentExtra) {
-      if (!allowGpgAgentExtra) {
+      if (!options.EnableGpgAgent) {
         throw new PfwException(PfwErrorCode.AgentForwardingDisabled);
       }
 
       return agentApproved
         ? BrokerChannel.GpgAgentExtra
         : throw new PfwException(PfwErrorCode.ClientRejectedNoAgentAccess);
+    }
+
+    if (negotiated == BrokerProtocols.SshAgent) {
+      if (!options.EnableSshAgent) {
+        throw new PfwException(PfwErrorCode.SshForwardingDisabled);
+      }
+
+      return sshApproved
+        ? BrokerChannel.SshAgent
+        : throw new PfwException(PfwErrorCode.ClientRejectedNoSshAccess);
     }
 
     throw new PfwException(PfwErrorCode.TlsHandshakeFailed);

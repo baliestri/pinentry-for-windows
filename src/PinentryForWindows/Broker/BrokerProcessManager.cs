@@ -34,18 +34,13 @@ internal static class BrokerProcessManager {
     start.ArgumentList.Add("broker");
     start.ArgumentList.Add("run");
     start.ArgumentList.Add(fullDir);
-    if (options.EnableGpgAgent) {
-      start.ArgumentList.Add("--enable-gpg-agent");
-      if (!string.IsNullOrWhiteSpace(options.GpgExtraSocketPath)) {
-        start.ArgumentList.Add("--gpg-extra-socket");
-        start.ArgumentList.Add(Path.GetFullPath(options.GpgExtraSocketPath));
-      }
-    }
+    foreach (var argument in options.ToArguments()) start.ArgumentList.Add(argument);
 
     var startedAt = DateTime.UtcNow;
     using var process = ChildProcessGate.StartBackground(start) ??
                         throw new PfwException(PfwErrorCode.BrokerStartFailed);
-    var record = new BrokerPidRecord(process.Id, process.StartTime.ToUniversalTime().Ticks, options.EnableGpgAgent);
+    var record = new BrokerPidRecord(process.Id, process.StartTime.ToUniversalTime().Ticks, options.EnableGpgAgent,
+      options.EnableSshAgent);
     WritePidRecord(fullDir, record);
 
     await Task.Delay(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false);
@@ -87,8 +82,7 @@ internal static class BrokerProcessManager {
   public static int Status(string brokerDirectory) {
     var fullDir = Path.GetFullPath(brokerDirectory);
     if (TryGetRunning(fullDir, out var running)) {
-      var agentState = running.EnableGpgAgent ? "enabled" : "disabled";
-      Console.WriteLine($"Broker running (PID {running.Pid}, gpg-agent-extra: {agentState}).");
+      Console.WriteLine($"Broker running ({running.Describe()}).");
       return 0;
     }
 
@@ -152,19 +146,20 @@ internal static class BrokerProcessManager {
   internal static string FormatAutostartCommand(string executablePath, string brokerDirectory, BrokerOptions options) {
     var builder = new StringBuilder();
     builder.Append('"').Append(executablePath).Append("\" broker start \"").Append(brokerDirectory).Append('"');
-    if (options.EnableGpgAgent) {
-      builder.Append(" --enable-gpg-agent");
-      if (!string.IsNullOrWhiteSpace(options.GpgExtraSocketPath)) {
-        builder.Append(" --gpg-extra-socket \"").Append(Path.GetFullPath(options.GpgExtraSocketPath)).Append('"');
+    foreach (var argument in options.ToArguments())
+      if (argument.StartsWith("--", StringComparison.Ordinal)) {
+        builder.Append(' ').Append(argument);
       }
-    }
+      else {
+        builder.Append(" \"").Append(argument).Append('"');
+      }
 
     return builder.ToString();
   }
 
   internal static string SerializePidRecord(BrokerPidRecord record)
     => string.Create(CultureInfo.InvariantCulture,
-      $"{record.Pid}\n{record.StartTimeUtcTicks}\n{(record.EnableGpgAgent ? "1" : "0")}\n");
+      $"{record.Pid}\n{record.StartTimeUtcTicks}\n{(record.EnableGpgAgent ? "1" : "0")}\n{(record.EnableSshAgent ? "1" : "0")}\n");
 
   internal static bool TryParsePidRecord(string content, out BrokerPidRecord record) {
     var lines = content.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
@@ -174,7 +169,9 @@ internal static class BrokerProcessManager {
         long.TryParse(lines[1], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) &&
         ticks > 0) {
       var enableAgent = string.Equals(lines[2], "1", StringComparison.Ordinal);
-      record = new BrokerPidRecord(pid, ticks, enableAgent);
+      // Releases without SSH forwarding write only three lines.
+      var enableSsh = lines.Length >= 4 && string.Equals(lines[3], "1", StringComparison.Ordinal);
+      record = new BrokerPidRecord(pid, ticks, enableAgent, enableSsh);
       return true;
     }
 
@@ -259,5 +256,17 @@ internal static class BrokerProcessManager {
   private static string PidPath(string brokerDirectory)
     => Path.Combine(brokerDirectory, "broker.pid");
 
-  internal readonly record struct BrokerPidRecord(int Pid, long StartTimeUtcTicks, bool EnableGpgAgent);
+  internal readonly record struct BrokerPidRecord(
+    int Pid,
+    long StartTimeUtcTicks,
+    bool EnableGpgAgent,
+    bool EnableSshAgent = false
+  ) {
+    public string Describe()
+      => string.Create(CultureInfo.InvariantCulture,
+        $"PID {Pid}, gpg-agent-extra: {State(EnableGpgAgent)}, ssh-agent: {State(EnableSshAgent)}");
+
+    private static string State(bool enabled)
+      => enabled ? "enabled" : "disabled";
+  }
 }

@@ -180,6 +180,8 @@ try {
     $ownedRunValue
     $ownedRunValue + ' --enable-gpg-agent'
     $ownedRunValue + ' --enable-gpg-agent --gpg-extra-socket "C:\GnuPG\S.gpg-agent.extra"'
+    $ownedRunValue + ' --enable-ssh-agent'
+    $ownedRunValue + ' --enable-gpg-agent --enable-ssh-agent --ssh-agent-pipe "my-agent"'
     '"' + $ownedPath + '" --broker "' + $brokerDir + '"' # Registered by releases before v2.2.0.
   )
   foreach ($value in $ownedRunValues) {

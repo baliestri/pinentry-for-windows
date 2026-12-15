@@ -135,6 +135,45 @@ public sealed class BrokerIdentityTests {
   }
 
   [Fact]
+  public void Ssh_approval_is_separate_from_agent_approval_and_ends_with_the_pairing() {
+    var directory = TestDirectory();
+    try {
+      var identity = new BrokerIdentity(directory);
+      using var client = CreateClient(directory, "client.cer", out var publicPath);
+      using var renewed = CreateClient(directory, "renewed.cer", out var renewedPath);
+      identity.RevokeSshClient(client); // Nothing is paired yet.
+      PfwAssert.Throws(PfwErrorCode.ClientNotPaired, () => identity.ApproveSshClient(publicPath));
+
+      identity.ApproveClient(publicPath, "wsl:archlinux");
+      identity.ApproveAgentClient(publicPath);
+      Assert.False(identity.IsSshClientApproved(client));
+
+      identity.ApproveSshClient(publicPath);
+      identity.RevokeAgentClient(client);
+      var pairing = Assert.Single(identity.ClientPairings());
+      Assert.True(pairing.SshApproved);
+      Assert.False(pairing.AgentApproved);
+
+      identity.RevokeSshClient(client);
+      Assert.False(identity.IsSshClientApproved(client));
+      Assert.StartsWith("wsl:archlinux#", identity.OriginFor(client));
+
+      identity.ApproveSshClient(publicPath);
+      identity.ReplaceClient(renewedPath, "wsl:archlinux");
+      Assert.False(identity.IsSshClientApproved(renewed));
+      identity.ApproveClient(publicPath, "wsl:archlinux");
+      Assert.False(identity.IsSshClientApproved(client));
+
+      identity.ApproveSshClient(publicPath);
+      identity.RevokeClient(client);
+      identity.ApproveSshClient(renewedPath);
+      identity.Remove();
+      Assert.False(Directory.Exists(Path.Combine(directory, "clients")));
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
   public void Replacing_client_drops_previous_agent_approval() {
     var directory = TestDirectory();
     try {

@@ -28,7 +28,7 @@ public sealed class BrokerTlsAlpnTests {
       await using var clientScope = clientStream;
 
       var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity,
-        TestContext.Current.CancellationToken, true);
+        TestContext.Current.CancellationToken, new BrokerOptions(true));
       var clientTask = AuthenticateClientAsync(clientStream, clientCert, null, TestContext.Current.CancellationToken);
 
       await using var authenticated = await serverTask;
@@ -55,7 +55,7 @@ public sealed class BrokerTlsAlpnTests {
       await using var clientScope = clientStream;
 
       var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity,
-        TestContext.Current.CancellationToken, true);
+        TestContext.Current.CancellationToken, new BrokerOptions(true));
       var clientTask = AuthenticateClientAsync(clientStream, clientCert, BrokerProtocols.GpgAgentExtra,
         TestContext.Current.CancellationToken);
 
@@ -82,7 +82,7 @@ public sealed class BrokerTlsAlpnTests {
       await using var clientScope = clientStream;
 
       var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity,
-        TestContext.Current.CancellationToken, true);
+        TestContext.Current.CancellationToken, new BrokerOptions(true));
       var clientTask = AuthenticateClientAsync(clientStream, clientCert, BrokerProtocols.GpgAgentExtra,
         TestContext.Current.CancellationToken);
 
@@ -119,6 +119,58 @@ public sealed class BrokerTlsAlpnTests {
       Assert.Equal(PfwErrorCode.TlsHandshakeFailed, Assert.IsType<PfwException>(serverError).Code);
       Assert.True(clientError is AuthenticationException or IOException,
         $"Expected handshake failure on client, got: {clientError}");
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Theory]
+  [InlineData(true, false, true, null)]
+  [InlineData(true, true, false, (int)PfwErrorCode.ClientRejectedNoSshAccess)]
+  [InlineData(false, true, true, (int)PfwErrorCode.TlsHandshakeFailed)]
+  public Task Ssh_channel_needs_its_own_option_and_approval(bool sshEnabled, bool agentApproved, bool sshApproved,
+    int? refusal)
+    => AssertChannelAsync(BrokerProtocols.SshAgent, BrokerChannel.SshAgent, new BrokerOptions(true, null, sshEnabled),
+      agentApproved, sshApproved, (PfwErrorCode?)refusal);
+
+  [Fact]
+  public Task Ssh_approval_does_not_open_the_gpg_agent_channel()
+    => AssertChannelAsync(BrokerProtocols.GpgAgentExtra, BrokerChannel.GpgAgentExtra,
+      new BrokerOptions(true, null, true), false, true, PfwErrorCode.ClientRejectedNoAgentAccess);
+
+  private static async Task AssertChannelAsync(SslApplicationProtocol requested, BrokerChannel expected,
+    BrokerOptions options, bool agentApproved, bool sshApproved, PfwErrorCode? refusal) {
+    var ct = TestContext.Current.CancellationToken;
+    var directory = TestDirectory();
+    try {
+      var identity = new BrokerIdentity(directory);
+      using var serverCert = identity.GetOrCreateServerCertificate();
+      using var clientCert = CreateClientCertificate(directory, "client.cer", out var clientPublicPath);
+      identity.ApproveClient(clientPublicPath, "wsl:archlinux");
+      if (agentApproved) {
+        identity.ApproveAgentClient(clientPublicPath);
+      }
+
+      if (sshApproved) {
+        identity.ApproveSshClient(clientPublicPath);
+      }
+
+      var (serverStream, clientStream) = await CreateLoopbackPairAsync(ct).ConfigureAwait(false);
+      await using var serverScope = serverStream.ConfigureAwait(false);
+      await using var clientScope = clientStream.ConfigureAwait(false);
+      var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity, ct, options);
+      var clientTask = AuthenticateClientAsync(clientStream, clientCert, requested, ct);
+
+      if (refusal is { } code) {
+        await PfwAssert.ThrowsAsync(code, () => serverTask).ConfigureAwait(false);
+        _ = await Record.ExceptionAsync(() => clientTask).ConfigureAwait(false);
+        return;
+      }
+
+      var authenticated = await serverTask.ConfigureAwait(false);
+      await using var authenticatedScope = authenticated.ConfigureAwait(false);
+      var clientTls = await clientTask.ConfigureAwait(false);
+      await using var clientTlsScope = clientTls.ConfigureAwait(false);
+      Assert.Equal(expected, authenticated.Channel);
     }
     finally { Directory.Delete(directory, true); }
   }

@@ -109,7 +109,7 @@ internal static class PfwErrorCatalog {
         "the TLS handshake between the relay and the broker failed or timed out",
         "run pfw doctor on Windows and pfw-relay doctor in WSL"),
       PfwErrorCode.BrokerClosedConnection => new PfwErrorInfo("the broker refused this connection",
-        "this client is not paired, has no gpg-agent access, or the Windows gpg-agent is unavailable",
+        "this client is not paired, lacks gpg-agent or SSH access, or the Windows agent is unavailable",
         "run pfw doctor on Windows: it shows the reason recorded by the broker"),
       PfwErrorCode.ConnectionLost => new PfwErrorInfo("the connection was lost during the session",
         "the broker, the relay or the calling program stopped before the session ended",
@@ -135,11 +135,14 @@ internal static class PfwErrorCatalog {
         "the client is paired for pinentry, but gpg-agent access must be granted separately",
         "pfw client approve-agent <client.cer>"),
       PfwErrorCode.BrokerSessionFailed => new PfwErrorInfo("a WSL session ended with an error",
-        "the WSL side or gpg-agent closed the connection during the session",
+        "the WSL side or the Windows agent closed the connection during the session",
         "try again; if it repeats, run 'pfw broker run' with PFW_VERBOSE=1"),
       PfwErrorCode.AutostartEntryInvalid => new PfwErrorInfo("the broker autostart entry cannot be used",
         "the PinentryForWindowsBroker value in HKCU Run is inaccessible, broken, or belongs to another program",
         "inspect that value in the registry, then run: pfw broker autostart enable"),
+      PfwErrorCode.ClientRejectedNoSshAccess => new PfwErrorInfo("a WSL client was refused: no SSH access",
+        "the client is paired, but use of the Windows SSH keys must be granted separately",
+        "pfw client approve-ssh <client.cer>"),
       var _ => _unexpected
     };
 
@@ -169,6 +172,15 @@ internal static class PfwErrorCatalog {
       PfwErrorCode.AgentRelayStartFailed => new PfwErrorInfo("the agent relay could not be started",
         "the background process could not be created, exited right away, or did not open its socket",
         "run 'pfw-relay agent run' to see the error in this terminal"),
+      PfwErrorCode.SshAgentUnavailable => new PfwErrorInfo("the Windows SSH agent could not be reached",
+        "nothing answers on its named pipe, or it closed the connection without a valid answer",
+        "'ssh-add -l' must work on Windows; with GnuPG, set enable-win32-openssh-support in gpg-agent.conf"),
+      PfwErrorCode.SshForwardingDisabled => new PfwErrorInfo("the broker is not forwarding the SSH agent",
+        "the broker was started without --enable-ssh-agent, or its version does not support it",
+        "on Windows: pfw broker stop, then pfw broker start --enable-ssh-agent"),
+      PfwErrorCode.SshAgentPipeUntrusted => new PfwErrorInfo("the SSH agent pipe belongs to another user",
+        "its owner is not you, SYSTEM or Administrators, so another program may be posing as the agent",
+        "find the program that created the pipe and close it; check --ssh-agent-pipe, if used"),
       var _ => _unexpected
     };
 

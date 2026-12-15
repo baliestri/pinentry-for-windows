@@ -28,6 +28,7 @@ internal sealed class BrokerHost(
   private readonly static TimeSpan _distributionInterval = TimeSpan.FromSeconds(5);
   private readonly ConcurrentDictionary<long, Task> _active = new();
   private readonly BrokerOptions _options = options ?? new BrokerOptions();
+  private readonly SshAgentConnector _sshAgent = new(options?.SshAgentPipe);
   private long _nextSession;
 
   private static async Task RejectExpiredCertificateAsync(DateTime expiry) {
@@ -162,22 +163,11 @@ internal sealed class BrokerHost(
 
       try {
         var authenticated = await BrokerTls.AuthenticateAsync(network, serverCertificate, identity,
-          deadline.Token, _options.EnableGpgAgent).ConfigureAwait(false);
+          deadline.Token, _options).ConfigureAwait(false);
         await using var authenticatedScope = authenticated.ConfigureAwait(false);
         handshaking = false;
         VerboseLog.Write(VerboseEvent.BrokerPeerAuthenticated);
-        if (authenticated.Channel == BrokerChannel.GpgAgentExtra) {
-          VerboseLog.Write(VerboseEvent.BrokerAgentSessionStarted);
-          var agentStream = await GpgExtraSocketConnector.ConnectAsync(_options.GpgExtraSocketPath, ct)
-            .ConfigureAwait(false);
-          await using var agentScope = agentStream.ConfigureAwait(false);
-          await RawStreamBridge.RunAsync(authenticated.Stream, agentStream, ct).ConfigureAwait(false);
-          VerboseLog.Write(VerboseEvent.BrokerAgentSessionFinished);
-          return;
-        }
-
-        await PinentryProtocol.RunAsync(authenticated.Stream, authenticated.Origin, true,
-          new OriginLabelUi(ui, authenticated.Origin), cache, ct, productVersion).ConfigureAwait(false);
+        await RunChannelAsync(authenticated, ct).ConfigureAwait(false);
       }
       catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
       catch (Exception error) {
@@ -187,6 +177,31 @@ internal sealed class BrokerHost(
           var _ => PfwErrorCode.BrokerSessionFailed
         });
       }
+    }
+  }
+
+  private async Task RunChannelAsync(AuthenticatedBrokerStream authenticated, CancellationToken ct) {
+    switch (authenticated.Channel) {
+      case BrokerChannel.GpgAgentExtra:
+      {
+        VerboseLog.Write(VerboseEvent.BrokerAgentSessionStarted);
+        var agent = await GpgExtraSocketConnector.ConnectAsync(_options.GpgExtraSocketPath, ct).ConfigureAwait(false);
+        await using var agentScope = agent.ConfigureAwait(false);
+        await RawStreamBridge.RunAsync(authenticated.Stream, agent, ct).ConfigureAwait(false);
+        VerboseLog.Write(VerboseEvent.BrokerAgentSessionFinished);
+        break;
+      }
+      case BrokerChannel.SshAgent:
+      {
+        VerboseLog.Write(VerboseEvent.BrokerSshSessionStarted);
+        await SshAgentBridge.RunAsync(authenticated.Stream, _sshAgent.ExchangeAsync, ct).ConfigureAwait(false);
+        VerboseLog.Write(VerboseEvent.BrokerSshSessionFinished);
+        break;
+      }
+      default:
+        await PinentryProtocol.RunAsync(authenticated.Stream, authenticated.Origin, true,
+          new OriginLabelUi(ui, authenticated.Origin), cache, ct, productVersion).ConfigureAwait(false);
+        break;
     }
   }
 

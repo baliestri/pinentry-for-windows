@@ -108,7 +108,7 @@ internal static class GpgExtraSocketConnector {
     return Uri.UnescapeDataString(output.Trim()).Replace('/', Path.DirectorySeparatorChar);
   }
 
-  private static async Task LaunchGpgAgentAsync(CancellationToken ct)
+  internal static async Task LaunchGpgAgentAsync(CancellationToken ct)
     => _ = await InvokeGpgConfAsync(ct, "--launch", "gpg-agent").ConfigureAwait(false);
 
   private static async Task<string?> InvokeGpgConfAsync(CancellationToken ct, params string[] arguments) {

@@ -176,6 +176,12 @@ internal static class PinentryCli {
       return;
     }
 
+    if (tail.Contains("--ssh-agent-pipe", StringComparer.Ordinal)) {
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption,
+        "--ssh-agent-pipe requires --enable-ssh-agent and the name of a local pipe", "pfw broker --help");
+      return;
+    }
+
     PfwErrorReporter.Report(
       tail is ["init" or "renew" or "reset" or "run" or "start" or "stop" or "status" or "autostart" or "vm-id", ..]
         ? PfwErrorCode.InvalidOption
@@ -215,9 +221,24 @@ internal static class PinentryCli {
         Console.WriteLine("Client gpg-agent-extra access revoked.");
         return 0;
       }
+      case ["approve-ssh", var certPath]:
+        new BrokerIdentity(brokerDir).ApproveSshClient(certPath);
+        Console.WriteLine("Client approved to use the Windows SSH keys.");
+        return 0;
+      case ["revoke-ssh", var certPath]:
+      {
+        using var certificate = PfwCertificateFile.Load(certPath);
+        new BrokerIdentity(brokerDir).RevokeSshClient(certificate);
+        Console.WriteLine("Client access to the Windows SSH keys revoked.");
+        return 0;
+      }
       default:
         PfwErrorReporter.Report(
-          positional is ["approve" or "replace" or "revoke" or "approve-agent" or "revoke-agent", ..]
+          positional is [
+            "approve" or "replace" or "revoke" or "approve-agent" or "revoke-agent" or "approve-ssh"
+            or "revoke-ssh",
+            ..
+          ]
             ? PfwErrorCode.InvalidOption
             : PfwErrorCode.UnknownCommand, fix: "pfw client --help");
         return 2;
@@ -245,7 +266,8 @@ internal static class PinentryCli {
     return true;
   }
 
-  private static bool TryParseBrokerInvocation(string[] tail, out string brokerDirectory, out BrokerOptions options) {
+  internal static bool TryParseBrokerInvocation(string[] tail, out string brokerDirectory, out BrokerOptions options) {
+    options = new BrokerOptions();
     var index = 0;
     if (tail.Length > 0 &&
         !tail[0].StartsWith("--", StringComparison.Ordinal)) {
@@ -256,35 +278,28 @@ internal static class PinentryCli {
       brokerDirectory = BrokerProcessManager.DefaultBrokerDirectory;
     }
 
-    var enableGpgAgent = false;
-    string? extraSocketPath = null;
     for (var i = index; i < tail.Length; i++)
       switch (tail[i]) {
         case "--enable-gpg-agent":
-          enableGpgAgent = true;
+          options = options with { EnableGpgAgent = true };
           break;
-        case "--gpg-extra-socket":
-          if (i + 1 >= tail.Length ||
-              string.IsNullOrWhiteSpace(tail[i + 1])) {
-            options = new BrokerOptions();
-            return false;
-          }
-
-          extraSocketPath = tail[++i];
+        case "--gpg-extra-socket" when i + 1 < tail.Length && !string.IsNullOrWhiteSpace(tail[i + 1]):
+          options = options with { GpgExtraSocketPath = tail[++i] };
+          break;
+        case "--enable-ssh-agent":
+          options = options with { EnableSshAgent = true };
+          break;
+        case "--ssh-agent-pipe"
+          when i + 1 < tail.Length && SshAgentConnector.TryNormalizePipe(tail[i + 1], out var pipeName):
+          options = options with { SshAgentPipe = pipeName };
+          i++;
           break;
         default:
-          options = new BrokerOptions();
           return false;
       }
 
-    if (extraSocketPath is not null &&
-        !enableGpgAgent) {
-      options = new BrokerOptions();
-      return false;
-    }
-
-    options = new BrokerOptions(enableGpgAgent, extraSocketPath);
-    return true;
+    return (options.GpgExtraSocketPath is null || options.EnableGpgAgent) &&
+           (options.SshAgentPipe is null || options.EnableSshAgent);
   }
 
   private static bool TryGrip(string value, out string grip) {

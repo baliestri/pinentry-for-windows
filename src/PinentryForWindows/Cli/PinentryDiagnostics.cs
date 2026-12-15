@@ -100,7 +100,7 @@ internal static class PinentryDiagnostics {
     var brokerDir = BrokerProcessManager.DefaultBrokerDirectory;
     var identity = new BrokerIdentity(brokerDir);
     DateTime? brokerExpiry;
-    IReadOnlyList<(string Origin, DateTime Expiry, bool AgentApproved)> clients;
+    IReadOnlyList<ClientPairing> clients;
     try {
       brokerExpiry = identity.ServerCertificateExpiry();
       clients = identity.ClientPairings();
@@ -151,12 +151,24 @@ internal static class PinentryDiagnostics {
         extraSocket ?? "could not resolve agent-extra-socket via gpgconf",
         Code: extraSocket is null ? PfwErrorCode.GpgConfFailed : null));
     }
+
+    if (clients.Any(static client => client.SshApproved)) {
+      checks.Add(SshPipeCheck(SshAgentConnector.DEFAULT_PIPE));
+    }
   }
 
-  private static void AddClientChecks(List<DoctorCheck> checks,
-    IReadOnlyList<(string Origin, DateTime Expiry, bool AgentApproved)> clients, string brokerDir) {
+  internal static DoctorCheck SshPipeCheck(string pipeName)
+    => SshAgentConnector.PipeExists(pipeName)
+      ? new DoctorCheck("WSL2 BRIDGE", "ssh-agent pipe", DoctorSeverity.Ok, $"{pipeName} is available")
+      : new DoctorCheck("WSL2 BRIDGE", "ssh-agent pipe", DoctorSeverity.Warn,
+        $"{pipeName} was not found; with GnuPG, set enable-win32-openssh-support in gpg-agent.conf",
+        Code: PfwErrorCode.SshAgentUnavailable);
+
+  private static void AddClientChecks(List<DoctorCheck> checks, IReadOnlyList<ClientPairing> clients,
+    string brokerDir) {
     var brokerRunning = BrokerProcessManager.TryGetRunning(brokerDir, out var running);
     var agentEnabled = brokerRunning && running.EnableGpgAgent;
+    var sshEnabled = brokerRunning && running.EnableSshAgent;
     if (brokerRunning &&
         !agentEnabled &&
         clients.Any(static client => client.AgentApproved)) {
@@ -166,22 +178,41 @@ internal static class PinentryDiagnostics {
         Code: PfwErrorCode.AgentForwardingDisabled));
     }
 
-    foreach (var (origin, expiry, agentApproved) in clients) {
-      var suffix = agentApproved ? " (gpg-agent-extra)" : string.Empty;
+    if (brokerRunning &&
+        !sshEnabled &&
+        clients.Any(static client => client.SshApproved)) {
+      checks.Add(new DoctorCheck("WSL2 BRIDGE", "ssh-agent forwarding", DoctorSeverity.Warn,
+        "off, but a client is approved for it; restart the broker with --enable-ssh-agent " +
+        "(for sign-in: add it to pfw broker autostart enable)",
+        Code: PfwErrorCode.SshForwardingDisabled));
+    }
+
+    foreach (var (origin, expiry, agentApproved, sshApproved) in clients) {
+      var suffix = (agentApproved, sshApproved) switch {
+        (true, true) => " (gpg-agent-extra, ssh-agent)",
+        (true, false) => " (gpg-agent-extra)",
+        (false, true) => " (ssh-agent)",
+        var _ => string.Empty
+      };
       AddCertificateCheck(checks, $"client {origin}{suffix}", expiry, PfwErrorCode.RelayCertificateExpired);
       if (agentEnabled && !agentApproved) {
         checks.Add(new DoctorCheck("WSL2 BRIDGE", $"gpg-agent {origin}", DoctorSeverity.Info,
           "pinentry only; to also allow gpg-agent: pfw client approve-agent <client.cer>",
           Code: PfwErrorCode.ClientRejectedNoAgentAccess));
       }
+
+      if (sshEnabled && !sshApproved) {
+        checks.Add(new DoctorCheck("WSL2 BRIDGE", $"ssh-agent {origin}", DoctorSeverity.Info,
+          "cannot use the Windows SSH keys; to allow it: pfw client approve-ssh <client.cer>",
+          Code: PfwErrorCode.ClientRejectedNoSshAccess));
+      }
     }
   }
 
   private static void AddBrokerProcessAndAutostartChecks(List<DoctorCheck> checks, string brokerDir) {
     if (BrokerProcessManager.TryGetRunning(brokerDir, out var running)) {
-      var mode = running.EnableGpgAgent ? "enabled" : "disabled";
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "broker process", DoctorSeverity.Ok,
-        $"running (PID {running.Pid}, gpg-agent-extra: {mode})"));
+        $"running ({running.Describe()})"));
     }
     else if (BrokerProcessManager.HasStalePidFile(brokerDir)) {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "broker process", DoctorSeverity.Warn,
