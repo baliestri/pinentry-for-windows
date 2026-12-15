@@ -1,0 +1,434 @@
+# Error codes
+
+`pfw.exe` and `pfw-relay` report every failure on stderr with a stable code:
+
+```
+error PFW201: this relay does not trust the Windows broker yet
+  why: no broker certificate is pinned in /home/you/.config/PinentryForWindows/relay
+  fix: pfw-relay identity trust-broker <path to broker.cer>
+  help: https://github.com/baliestri/pinentry-for-windows/blob/main/wiki/errors.md#pfw201
+```
+
+Search this page for the code. A code never changes meaning and is never reused. Commands exit with `2` when they were
+typed incorrectly and with `1` for any other failure. Releases up to v2.2.1 print the name of an internal exception
+instead of a code; [the last section](#messages-from-older-releases) translates the common ones.
+
+| Range                                             | Area                                |
+| ------------------------------------------------- | ----------------------------------- |
+| [1xx](#1xx-command-line-and-environment)          | Command line and environment        |
+| [2xx](#2xx-certificates-and-pairing)              | Certificates and pairing            |
+| [3xx](#3xx-connection-between-wsl-and-windows)    | Connection between WSL and Windows  |
+| [4xx](#4xx-windows-broker)                        | Windows broker                      |
+| [5xx](#5xx-gnupg-and-gpg-agent)                   | GnuPG and `gpg-agent`               |
+| [6xx](#6xx-prompt-and-cache)                      | Prompt and cache                    |
+| [9xx](#9xx-general)                               | General                             |
+
+## Where to look first
+
+- `pfw doctor` on Windows and `pfw-relay doctor` in WSL check each side and show the code of every problem they find.
+- The broker does not tell a refused client why it was refused. The reason is recorded only on Windows, in
+  `%LOCALAPPDATA%\PinentryForWindows\broker\broker.log`, and `pfw doctor` shows the most recent entry. The log holds the
+  UTC time, the code and its fixed title, never paths, origins, passphrases, key details or certificates. It is limited
+  to 256 KiB plus one previous file (`broker.log.1`).
+- `gpg` hides what its pinentry prints. Run `pfw-relay doctor`, or `pfw-relay agent run` for the agent relay, to see the
+  error in your terminal.
+
+In the commands below, `<client.cer>` is the relay certificate as seen from Windows, usually
+`\\wsl.localhost\<distro>\home\<user>\.config\PinentryForWindows\relay\client.cer`, and `<broker.cer>` is the broker
+certificate as seen from WSL, usually `/mnt/c/Users/<user>/AppData/Local/PinentryForWindows/broker/broker.cer`.
+
+## 1xx: Command line and environment
+
+### PFW101
+
+**Unknown command.** The command or subcommand does not exist in the installed version.
+
+- List the commands with `pfw --help` or `pfw-relay --help`.
+- Check `--version` if you are following documentation for another release.
+
+### PFW102
+
+**Invalid or incomplete arguments.** An option is unknown, is missing its value, or cannot be combined with the others.
+The message never repeats what you typed, because arguments may be sensitive.
+
+- Run `<command> --help` and compare the arguments.
+- Put paths that contain spaces in quotes.
+
+### PFW103
+
+**Invalid value.** The argument was recognized, but its value has the wrong format. For example, `pfw cache clear`
+accepts a 40-digit hexadecimal keygrip (optionally prefixed with `n/`, `s/` or `u/`) or an existing data directory.
+
+- Run `<command> --help` for the accepted format.
+
+### PFW104
+
+**`pfw-relay` only runs on Linux under WSL2.**
+
+- Run `pfw-relay` inside a WSL2 distribution. On Windows, use `pfw.exe`.
+
+### PFW105
+
+**The program could not determine its own path.** It needs the path to configure `gpg-agent` or to start a background
+process.
+
+- Run the installed program by its full path instead of through an unusual launcher.
+
+### PFW106
+
+**OpenSSL was not found in this distribution.** The prebuilt `pfw-relay` uses the distribution's `libssl` for
+certificates and TLS. Minimal distributions may not include it. The Nix package carries its own OpenSSL and does not
+depend on the distribution's.
+
+- Fedora: `sudo dnf install openssl`
+- Debian and Ubuntu: `sudo apt install openssl`
+- Arch Linux: `sudo pacman -S openssl`
+
+To confirm, run `pfw-relay identity init` (or `pfw-relay doctor`, if the identity already exists).
+
+## 2xx: Certificates and pairing
+
+The relay and the broker each hold a certificate, and each side must accept the other's. See
+[Add a WSL2 distribution](../README.md#add-a-wsl2-distribution) for the complete procedure.
+
+### PFW201
+
+**This relay does not trust the Windows broker yet.** No `broker.cer` is pinned in the relay directory, so the relay
+does not connect.
+
+1. In WSL, run `pfw-relay identity trust-broker <broker.cer>`.
+2. On Windows, make sure this distribution is paired: `pfw client approve <client.cer> wsl:<distro>`.
+
+To confirm, `pfw-relay doctor` must show a validity date for the pinned broker certificate.
+
+### PFW202
+
+**The broker is not the one this relay trusts.** The certificate presented by the broker differs from the pinned one.
+This is expected after `pfw broker renew` or `pfw broker reset`, or when the broker uses another directory.
+
+- If you made that change, run `pfw-relay identity trust-broker <broker.cer> --replace`.
+- If you did not, do not replace the pin. Find out which broker is running with `pfw broker status` first.
+
+### PFW203
+
+**The relay certificate has expired.** Relay certificates are valid for one year.
+
+1. In WSL, run `pfw-relay identity renew`.
+2. On Windows, run `pfw client replace <client.cer> wsl:<distro>`.
+3. If you use `gpg-agent` forwarding, run `pfw client approve-agent <client.cer>` again.
+
+### PFW204
+
+**The pinned broker certificate has expired.** The copy of `broker.cer` stored in WSL is out of date.
+
+- If the broker was already renewed, only run `pfw-relay identity trust-broker <broker.cer> --replace`.
+- Otherwise, follow [PFW205](#pfw205).
+
+### PFW205
+
+**The broker certificate has expired.** The broker refuses to listen, because every relay would reject it.
+
+1. On Windows, run `pfw broker renew`, `pfw broker stop` and `pfw broker start`. Pass `--enable-gpg-agent` to the last
+   one if you use `gpg-agent` forwarding.
+2. In each paired distribution, run `pfw-relay identity trust-broker <broker.cer> --replace`.
+
+### PFW206
+
+**This relay has no identity yet.** `client.pfx` was not found in the relay directory.
+
+- Run `pfw-relay configure`, or `pfw-relay identity init` and then pair the printed `client.cer` on Windows.
+- If you use another directory, pass the same one to every command.
+
+### PFW207
+
+**This relay already has an identity.** Creating another would break the existing pairing.
+
+- Keep using it. To replace the key, run `pfw-relay identity renew` and then `pfw client replace` on Windows.
+
+### PFW208
+
+**Other users can access the relay private key.** The directory must be `0700` and `client.pfx` must be `0600`.
+
+- Run `pfw-relay doctor --fix`.
+- Keep the directory on the Linux filesystem. Drives under `/mnt` may ignore these permissions.
+
+### PFW209
+
+**A certificate could not be read.** The file does not exist, cannot be accessed, or is not a certificate.
+
+- Check the path in the `why` line, including the Windows user name and the distribution name.
+- In WSL, use the `/mnt/c/...` form of a Windows path. On Windows, use `\\wsl.localhost\<distro>\...`.
+- If `client.pfx` is the damaged file, run `pfw-relay identity renew` and pair the new certificate.
+
+On Linux, releases up to v2.2.1 reported a missing file as `OpenSslCryptographicException`, which looks like a problem
+with OpenSSL but is not one.
+
+### PFW210
+
+**The certificate is outside its validity period.** It has expired, or one of the clocks is wrong.
+
+- Compare the date on Windows with `date` in WSL. If WSL is behind after the computer slept, `wsl --shutdown` restarts
+  every distribution and corrects it.
+- If the certificate has expired, renew it on the side that owns it: [PFW203](#pfw203) or [PFW205](#pfw205).
+
+### PFW211
+
+**This relay already trusts a different broker.** A pinned broker is never replaced implicitly.
+
+- If the change is expected, repeat the command with `--replace`.
+
+### PFW212
+
+**This client certificate is already paired.** Nothing else is needed to use the pinentry from that distribution.
+
+- To change its name, run `pfw client revoke <client.cer>` and approve it again.
+
+### PFW213
+
+**This client certificate is not paired.** Access to `gpg-agent` can only be given to a paired client. This also happens
+when the relay certificate was renewed and Windows still has the previous one.
+
+- First pairing: `pfw client approve <client.cer> wsl:<distro>`.
+- After a renewal: `pfw client replace <client.cer> wsl:<distro>`.
+
+Then run `pfw client approve-agent <client.cer>` again.
+
+### PFW214
+
+**Invalid client origin.** The origin is `wsl:` followed by the distribution name, with 5 to 80 characters in total:
+ASCII letters, digits, `-`, `_`, `.` or `:`.
+
+- Use the name shown by `wsl --list`, for example `wsl:archlinux`.
+
+### PFW215
+
+**The broker has no identity yet.**
+
+- Run `pfw configure --bridge`, or `pfw broker init`.
+- If you use another directory, pass the same one to every command.
+
+### PFW216
+
+**The broker identity cannot be used.** Its files are incomplete or damaged, or were created by another Windows user.
+The private key is protected for the user who created it and cannot be copied to another account.
+
+- Run the command as the Windows user who created the broker.
+- Otherwise, run `pfw broker reset` and `pfw broker init`. This removes all pairings: approve each distribution again
+  and pin the new `broker.cer` in each one with `--replace`.
+
+## 3xx: Connection between WSL and Windows
+
+### PFW301
+
+**The Windows broker did not answer** within 15 seconds.
+
+1. On Windows, run `pfw broker status` and, if it is stopped, `pfw broker start`.
+2. Run `pfw doctor` and fix any [PFW401](#pfw401).
+3. Check that the name used in `pfw client approve` is the exact name shown by `wsl --list`. The broker uses it to find
+   the WSL virtual machine; `pfw broker vm-id <distro>` must print an identifier while the distribution is running.
+
+### PFW302
+
+**This system cannot open a VM socket to Windows.** The distribution runs on WSL1, or its kernel has no `AF_VSOCK`
+support. Containers may also block this socket family; see
+[the Dev Container guide](wsl-windows-gpg-agent.md#3-use-from-a-dev-container-keeping-clientpfx-out-of-the-container).
+
+- Check the version with `wsl --list --verbose` and convert it with `wsl --set-version <distro> 2`.
+- Update WSL with `wsl --update`.
+
+### PFW303
+
+**The secure connection could not be established.** The TLS handshake failed or timed out for a reason without a more
+specific code.
+
+- Run `pfw doctor` and `pfw-relay doctor`, and fix the certificate problems they show.
+- On the broker side, this code is also recorded when a relay asks for `gpg-agent` and forwarding is off. The relay
+  shows [PFW505](#pfw505) in that case.
+
+### PFW304
+
+**The broker refused this connection.** It closed the connection before sending anything. The relay cannot know the
+reason, but Windows can: run `pfw doctor` there and look at the last broker error.
+
+| Last broker error   | Meaning                                                  |
+| ------------------- | -------------------------------------------------------- |
+| [PFW404](#pfw404)   | This distribution is not paired, or its pairing expired  |
+| [PFW405](#pfw405)   | It is paired, but has no access to `gpg-agent`           |
+| [PFW503](#pfw503)   | The Windows `gpg-agent` is unavailable                   |
+
+### PFW305
+
+**The connection was lost during the session.** The broker stopped, WSL is restarting, or the calling program ended.
+
+- Try again. If it repeats, check `pfw doctor` on Windows.
+
+## 4xx: Windows broker
+
+### PFW401
+
+**The Hyper-V socket service is not registered.** Windows needs a one-time registration, made by an administrator,
+before WSL can reach the broker.
+
+- Run `pfw configure --bridge` or `pfw doctor`, and execute the `reg add` command it shows in an elevated Command
+  Prompt. Only that command needs elevation; keep running the broker as your normal user.
+
+### PFW402
+
+**The broker could not be started** in the background.
+
+- Run `pfw broker run` to see the error in the terminal. Add `--enable-gpg-agent` if you use forwarding.
+
+### PFW403
+
+**The broker could not listen for WSL connections.** Another broker is already listening, or the WSL virtual machine
+restarted at that moment.
+
+- Run `pfw broker stop`, close any terminal running `pfw broker run`, and run `pfw broker start`.
+
+### PFW404
+
+**A WSL client was refused: not paired.** This is recorded on Windows; the relay shows [PFW304](#pfw304).
+
+- First pairing: `pfw client approve <client.cer> wsl:<distro>`.
+- After `pfw-relay identity renew`: `pfw client replace <client.cer> wsl:<distro>`.
+- If you do not recognize the attempt, do not approve anything. The client received no data.
+
+### PFW405
+
+**A WSL client was refused: no `gpg-agent` access.** The distribution is paired for pinentry only. Access to the Windows
+`gpg-agent` is a separate permission; the relay shows [PFW304](#pfw304).
+
+- To allow it, run `pfw client approve-agent <client.cer>`. No restart is needed.
+- After `pfw client replace`, this permission must be granted again.
+
+To confirm, `pfw doctor` must show `(gpg-agent-extra)` next to the client. See
+[Using Windows-Hosted GnuPG Keys](wsl-windows-gpg-agent.md) for what this permission allows.
+
+### PFW406
+
+**A WSL session ended with an error** after the client had been accepted.
+
+- Try again. If it repeats, stop the broker and run it in a terminal with `PFW_VERBOSE=1`: `pfw broker run`.
+
+### PFW407
+
+**The broker autostart entry cannot be used.** The `PinentryForWindowsBroker` value under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` is inaccessible, broken, or belongs to another program. `pfw` does
+not change an entry it does not recognize.
+
+- Inspect the value in the Registry Editor and delete it if it is left over from an old installation.
+- Run `pfw broker autostart enable`.
+
+## 5xx: GnuPG and gpg-agent
+
+### PFW501
+
+**`gpgconf` was not found.** GnuPG is not installed in this environment, or is not in `PATH`.
+
+- Install GnuPG and open a new terminal. `gpgconf --version` must work.
+
+### PFW502
+
+**`gpgconf` did not return a usable answer.** It failed, took too long, or did not report the requested path.
+
+- Run `gpgconf --list-dirs` and fix the error it shows, often an invalid line in a GnuPG configuration file.
+
+### PFW503
+
+**The Windows `gpg-agent` could not be reached** through `S.gpg-agent.extra`.
+
+1. On Windows, run `gpgconf --kill gpg-agent` and `gpgconf --launch gpg-agent`.
+2. Check that the file shown by `gpgconf --list-dirs agent-extra-socket` exists.
+
+### PFW504
+
+**The `gpg-agent` socket file is invalid.** On Windows, `S.gpg-agent.extra` is a small file with a port and a key. The
+file found has another format.
+
+- If you use `--gpg-extra-socket`, check that it points to the Windows `S.gpg-agent.extra`.
+- Run `gpgconf --kill gpg-agent` and `gpgconf --launch gpg-agent` to create the file again.
+
+### PFW505
+
+**The broker is not forwarding `gpg-agent`.** It is running without `--enable-gpg-agent`.
+
+- On Windows, run `pfw broker stop` and `pfw broker start --enable-gpg-agent`.
+- If it starts with Windows, also run `pfw broker autostart enable --enable-gpg-agent`.
+
+### PFW506
+
+**The agent socket path cannot be used.** It must be an absolute path on the Linux filesystem, not under `/mnt`.
+
+- Omit the path to use the default, or choose one under `$XDG_RUNTIME_DIR`.
+
+### PFW507
+
+**The agent socket is already in use.** Another process is listening on that path, usually another agent relay.
+
+- Check `pfw-relay agent status` and stop it with `pfw-relay agent stop`.
+- If it was installed as a service, use `systemctl --user stop pfw-agent-relay.service`.
+
+### PFW508
+
+**The agent relay could not be started** in the background.
+
+- Run `pfw-relay agent run` to see the error in the terminal.
+
+## 6xx: Prompt and cache
+
+`gpg` receives a standard GnuPG error in these cases; the code appears only in the diagnostics.
+
+### PFW601
+
+**Windows could not show the prompt.** Windows Security returned an error instead of an answer.
+
+- Sign in to the Windows desktop and unlock it. Remote or service sessions without a desktop cannot show the prompt.
+
+### PFW602
+
+**The prompt process failed.** `pfw.exe` shows each passphrase window in a separate process, which could not start or
+ended early.
+
+- Try again. If it repeats, check whether security software is blocking `pfw.exe`.
+
+### PFW603
+
+**The passphrase is too long.** The limit is 4096 bytes in UTF-8. The passphrase is refused, never shortened.
+
+- Use a shorter passphrase.
+
+### PFW604
+
+**The Windows Hello cache could not be used.** The verification was cancelled or failed, or the passkey was removed.
+
+- Type the passphrase normally; signing still works.
+- If it repeats, run `pfw cache clear`. The next passphrase you choose to save creates a new passkey.
+
+## 9xx: General
+
+### PFW900
+
+**Unexpected error.** The program hit a condition it does not handle.
+
+- Try again with `PFW_VERBOSE=1`.
+- If it repeats, [open an issue](https://github.com/baliestri/pinentry-for-windows/issues) with the complete message,
+  the command and the output of `--version`. Remove user names from paths if you prefer.
+
+### PFW901
+
+**A file or directory could not be accessed.** It does not exist, is in use, or your user has no permission.
+
+- Check the path shown in the `why` line and its permissions.
+- Do not run the programs as administrator or root to work around it: files created that way become inaccessible to your
+  normal user.
+
+## Messages from older releases
+
+| Message up to v2.2.1                                          | Usual equivalent                                                             |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `Relay unavailable: OpenSslCryptographicException.`           | [PFW209](#pfw209): the certificate file does not exist                       |
+| `Relay unavailable: CryptographicException.`                  | [PFW209](#pfw209): the file is empty or is not a certificate                 |
+| `Relay unavailable: PlatformNotSupportedException.`           | [PFW106](#pfw106): OpenSSL is missing                                        |
+| `Relay unavailable: TimeoutException.`                        | [PFW301](#pfw301): the broker did not answer                                 |
+| `Relay agent connection closed: AuthenticationException.`     | [PFW201](#pfw201), [PFW202](#pfw202) or [PFW505](#pfw505)                    |
+| `Broker exited immediately with code 1`                       | Run `pfw broker run` to see the error                                        |
