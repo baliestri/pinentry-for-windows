@@ -8,6 +8,9 @@ When your signing key lives on **Windows** (for example, a **YubiKey** or other 
 WSL2 over the same `AF_HYPERV` / `AF_VSOCK` + mutual TLS 1.3 transport. Dev Containers running on WSL2 can then
 bind-mount that Unix socket while keeping the relay's TLS private key (`client.pfx`) outside the container.
 
+This socket does not serve SSH. To use the same key with `ssh`, see
+[Using Windows-Hosted SSH Keys](wsl-windows-ssh-agent.md).
+
 ## Security model
 
 - **Double opt-in (fail-closed):** Pairing a WSL distribution for pinentry (`pfw client approve`) does **not** grant
