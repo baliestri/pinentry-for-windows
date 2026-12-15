@@ -1,7 +1,11 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.System.Console;
 
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
@@ -14,4 +18,21 @@ namespace PinentryForWindows;
 /// </summary>
 internal static class ChildProcessGate {
   public static Lock Sync { get; } = new();
+
+  /// <summary>
+  ///   Starts a process that outlives this one, without handing it this program's standard handles. A caller that
+  ///   captures the output waits until every copy of its pipes is closed, so it would wait for the child to end.
+  /// </summary>
+  public static Process? StartBackground(ProcessStartInfo start) {
+    lock (Sync) {
+      foreach (var id in new[] {
+                 STD_HANDLE.STD_INPUT_HANDLE, STD_HANDLE.STD_OUTPUT_HANDLE, STD_HANDLE.STD_ERROR_HANDLE
+               })
+        // Best-effort: a handle that does not exist cannot be inherited either.
+        _ = PInvoke.SetHandleInformation(PInvoke.GetStdHandle(id), (uint)HANDLE_FLAGS.HANDLE_FLAG_INHERIT,
+          default);
+
+      return Process.Start(start);
+    }
+  }
 }

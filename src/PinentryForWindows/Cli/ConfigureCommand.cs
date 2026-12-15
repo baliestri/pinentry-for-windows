@@ -4,6 +4,7 @@
 using Microsoft.Win32;
 using PinentryForWindows.Broker;
 using PinentryForWindows.Cache;
+using PinentryForWindows.Errors;
 using Spectre.Console;
 
 namespace PinentryForWindows.Cli;
@@ -11,12 +12,11 @@ namespace PinentryForWindows.Cli;
 internal static class ConfigureCommand {
   public static async Task<int> RunAsync(string[] args, CancellationToken ct) {
     if (!TryParseOptions(args, out var options)) {
-      await Console.Error.WriteLineAsync("Invalid configure options.").ConfigureAwait(false);
+      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw configure --help");
       return 2;
     }
 
-    var executable = Environment.ProcessPath ??
-                     throw new InvalidOperationException("Current executable path could not be determined.");
+    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
     if (options.PrintOnly) {
       Console.WriteLine(GnuPgConfigManager.FormatPinentryLine(executable));
       return 0;
@@ -50,7 +50,7 @@ internal static class ConfigureCommand {
   private static async Task ConfigureWindowsGnuPgAsync(string executable, ConfigureOptions options,
     CancellationToken ct) {
     var homeDir = await GnuPgConfigManager.TryResolveHomeDirectoryAsync(ct).ConfigureAwait(false) ??
-                  throw new InvalidOperationException("gpgconf was not found in PATH; install GnuPG first.");
+                  throw new PfwException(PfwErrorCode.GpgConfNotFound);
     var existing = await GnuPgConfigManager.ReadConfiguredPinentryAsync(homeDir, ct).ConfigureAwait(false);
     var overwrite = options.AssumeYes;
     if (existing is not null &&
@@ -146,6 +146,7 @@ internal static class ConfigureCommand {
       _ = BrokerProcessManager.Stop(brokerDir);
       _ = BrokerProcessManager.DisableAutostart();
       new BrokerIdentity(brokerDir).Remove();
+      new BrokerErrorLog(brokerDir).Delete();
       AnsiConsole.MarkupLine("[green]Broker stopped, autostart disabled, and pairing material removed.[/]");
     }
 

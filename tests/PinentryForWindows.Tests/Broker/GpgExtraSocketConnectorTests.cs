@@ -7,6 +7,8 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using PinentryForWindows.Broker;
+using PinentryForWindows.Errors;
+using PinentryForWindows.Tests.Shared;
 
 namespace PinentryForWindows.Tests.Broker;
 
@@ -60,13 +62,16 @@ public sealed class GpgExtraSocketConnectorTests {
 
   [Fact]
   public void ParseSocketFile_rejects_malformed_inputs() {
-    Assert.Throws<InvalidDataException>(() => GpgExtraSocketConnector.ParseSocketFile([]));
-    Assert.Throws<InvalidDataException>(() => GpgExtraSocketConnector.ParseSocketFile("12345"u8));
-    Assert.Throws<InvalidDataException>(() => GpgExtraSocketConnector.ParseSocketFile("0\n0123456789abcdef"u8));
-    Assert.Throws<InvalidDataException>(() => GpgExtraSocketConnector.ParseSocketFile("70000\n0123456789abcdef"u8));
-    Assert.Throws<InvalidDataException>(() => GpgExtraSocketConnector.ParseSocketFile("12345\nshort"u8));
-    Assert.Throws<InvalidDataException>(() => GpgExtraSocketConnector.ParseSocketFile(new byte[100]));
+    AssertInvalid([]);
+    AssertInvalid("12345"u8.ToArray());
+    AssertInvalid("0\n0123456789abcdef"u8.ToArray());
+    AssertInvalid("70000\n0123456789abcdef"u8.ToArray());
+    AssertInvalid("12345\nshort"u8.ToArray());
+    AssertInvalid(new byte[100]);
   }
+
+  private static void AssertInvalid(byte[] content)
+    => PfwAssert.Throws(PfwErrorCode.AgentSocketInvalid, () => GpgExtraSocketConnector.ParseSocketFile(content));
 
   private static async Task RunMockGpgAgentAsync(TcpListener listener, byte[] receivedNonce, CancellationToken ct) {
     using var serverSocket = await listener.AcceptSocketAsync(ct).ConfigureAwait(false);

@@ -2,8 +2,10 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Broker;
 
@@ -13,8 +15,10 @@ internal static class BrokerTls {
     bool allowGpgAgentExtra = false) {
     string? origin = null;
     var agentApproved = false;
+    var clientRefused = false;
     var stream = new SslStream(transport, false, (_, certificate, _, _) =>
     {
+      clientRefused = true;
       if (certificate is null) {
         return false;
       }
@@ -28,6 +32,7 @@ internal static class BrokerTls {
         }
 
         agentApproved = identity.IsAgentClientApproved(publicCertificate);
+        clientRefused = false;
         return true;
       }
       catch (Exception) {
@@ -50,15 +55,20 @@ internal static class BrokerTls {
       }, ct).ConfigureAwait(false);
 
       if (origin is null) {
-        throw new AuthenticationException("Client was not paired.");
+        throw new PfwException(PfwErrorCode.ClientRejectedNotPaired);
       }
 
       var channel = ResolveChannel(stream.NegotiatedApplicationProtocol, allowGpgAgentExtra, agentApproved);
       return new AuthenticatedBrokerStream(stream, origin, channel);
     }
-    catch {
+    catch (Exception error) {
       await stream.DisposeAsync().ConfigureAwait(false);
-      throw;
+      if (error is not (AuthenticationException or IOException or SocketException)) {
+        throw;
+      }
+
+      throw new PfwException(clientRefused ? PfwErrorCode.ClientRejectedNotPaired : PfwErrorCode.TlsHandshakeFailed,
+        null, error);
     }
   }
 
@@ -70,11 +80,15 @@ internal static class BrokerTls {
     }
 
     if (negotiated == BrokerProtocols.GpgAgentExtra) {
-      return allowGpgAgentExtra && agentApproved
+      if (!allowGpgAgentExtra) {
+        throw new PfwException(PfwErrorCode.AgentForwardingDisabled);
+      }
+
+      return agentApproved
         ? BrokerChannel.GpgAgentExtra
-        : throw new AuthenticationException("Client is not authorized for gpg-agent forwarding.");
+        : throw new PfwException(PfwErrorCode.ClientRejectedNoAgentAccess);
     }
 
-    throw new AuthenticationException("Unsupported broker protocol.");
+    throw new PfwException(PfwErrorCode.TlsHandshakeFailed);
   }
 }

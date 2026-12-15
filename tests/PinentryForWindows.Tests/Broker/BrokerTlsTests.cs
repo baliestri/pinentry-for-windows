@@ -8,6 +8,8 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using PinentryForWindows.Broker;
+using PinentryForWindows.Errors;
+using PinentryForWindows.Tests.Shared;
 
 namespace PinentryForWindows.Tests.Broker;
 
@@ -55,7 +57,7 @@ public sealed class BrokerTlsTests {
             EnabledSslProtocols = SslProtocols.Tls13,
             CertificateRevocationCheckMode = X509RevocationMode.NoCheck
           }, deadline.Token));
-        await Assert.ThrowsAnyAsync<Exception>(() => serverTask);
+        await PfwAssert.ThrowsAsync(PfwErrorCode.ClientRejectedNotPaired, () => serverTask);
       }
       finally { listener.Stop(); }
     }

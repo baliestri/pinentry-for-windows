@@ -1,6 +1,8 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using PinentryForWindows.Errors;
+
 namespace PinentryForWindows.Cache;
 
 internal static class PinentryPaths {
@@ -14,6 +16,6 @@ internal static class PinentryPaths {
     }
   }
 
-  public static WindowsPrfCache CreateCache()
-    => new(Path.Combine(DataDirectory, "cache"), new NativeWebAuthnPrf());
+  public static WindowsPrfCache CreateCache(Action<PfwErrorCode>? reportError = null)
+    => new(Path.Combine(DataDirectory, "cache"), new NativeWebAuthnPrf(), reportError);
 }

@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Win32;
 using PinentryForWindows.Cache;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Broker;
 
@@ -24,8 +25,7 @@ internal static class BrokerProcessManager {
 
     EnsureBrokerPrerequisites(fullDir);
 
-    var executable = Environment.ProcessPath ??
-                     throw new InvalidOperationException("Current executable path could not be determined.");
+    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
     var start = new ProcessStartInfo(executable) {
       UseShellExecute = false,
       CreateNoWindow = true,
@@ -42,17 +42,20 @@ internal static class BrokerProcessManager {
       }
     }
 
-    Process? started;
-    lock (ChildProcessGate.Sync) { started = Process.Start(start); }
-
-    using var process = started ?? throw new InvalidOperationException("Broker process could not be started.");
+    var startedAt = DateTime.UtcNow;
+    using var process = ChildProcessGate.StartBackground(start) ??
+                        throw new PfwException(PfwErrorCode.BrokerStartFailed);
     var record = new BrokerPidRecord(process.Id, process.StartTime.ToUniversalTime().Ticks, options.EnableGpgAgent);
     WritePidRecord(fullDir, record);
 
     await Task.Delay(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false);
     if (process.HasExited) {
       DeletePidFile(fullDir);
-      throw new InvalidOperationException($"Broker exited immediately with code {process.ExitCode}.");
+      // The child is hidden, so its log is the only place that says why it stopped.
+      throw new BrokerErrorLog(fullDir).ReadLast() is { } last && last.TimeUtc >= startedAt.AddMilliseconds(-1)
+        ? new PfwException(last.Code)
+        : new PfwException(PfwErrorCode.BrokerStartFailed, string.Create(CultureInfo.InvariantCulture,
+          $"the background process exited right away with code {process.ExitCode}"));
     }
 
     Console.WriteLine($"Broker started (PID {process.Id}).");
@@ -95,11 +98,11 @@ internal static class BrokerProcessManager {
   }
 
   public static int EnableAutostart(string brokerDirectory, BrokerOptions options) {
-    var executable = Environment.ProcessPath ??
-                     throw new InvalidOperationException("Current executable path could not be determined.");
+    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
     var command = FormatAutostartCommand(executable, Path.GetFullPath(brokerDirectory), options);
     using var key = Registry.CurrentUser.CreateSubKey(RUN_KEY_PATH) ??
-                    throw new InvalidOperationException("Could not open HKCU Run registry key.");
+                    throw new PfwException(PfwErrorCode.AutostartEntryInvalid,
+                      "the HKCU Run registry key could not be opened");
     key.SetValue(RUN_VALUE_NAME, command, RegistryValueKind.String);
     Console.WriteLine("Broker autostart enabled for this Windows user.");
     return 0;
@@ -114,7 +117,8 @@ internal static class BrokerProcessManager {
 
     if (!current.Contains("broker ", StringComparison.OrdinalIgnoreCase) &&
         !current.Contains("--broker", StringComparison.OrdinalIgnoreCase)) {
-      throw new InvalidOperationException("Existing HKCU Run entry does not appear to belong to Pinentry for Windows.");
+      throw new PfwException(PfwErrorCode.AutostartEntryInvalid,
+        "the PinentryForWindowsBroker value in HKCU Run does not start this program, so it was left untouched");
     }
 
     key.DeleteValue(RUN_VALUE_NAME, false);
@@ -213,14 +217,14 @@ internal static class BrokerProcessManager {
       @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\" +
       HyperVEndpoint.ServiceId);
     if (registration is null) {
-      throw new InvalidOperationException("Hyper-V socket service is not registered.");
+      throw new PfwException(PfwErrorCode.HyperVServiceNotRegistered);
     }
 
     var identity = new BrokerIdentity(brokerDirectory);
     var expiry = identity.ServerCertificateExpiry();
     if (expiry is not null &&
         CertificateLifetime.IsExpired(expiry.Value, DateTime.UtcNow)) {
-      throw new InvalidOperationException("Broker certificate has expired.");
+      throw new PfwException(PfwErrorCode.BrokerCertificateExpired);
     }
   }
 

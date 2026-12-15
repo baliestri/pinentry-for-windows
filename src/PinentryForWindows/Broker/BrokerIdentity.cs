@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Broker;
 
@@ -17,7 +18,8 @@ internal sealed class BrokerIdentity(string directory) {
   public X509Certificate2 GetOrCreateServerCertificate() {
     Directory.CreateDirectory(directory);
     if (File.Exists(PrivatePath) != File.Exists(PublicPath)) {
-      throw new InvalidDataException("Broker identity files are incomplete.");
+      throw new PfwException(PfwErrorCode.BrokerIdentityDamaged,
+        $"only one of broker.cer and broker.key.dpapi exists in {directory}");
     }
 
     if (!File.Exists(PrivatePath)) {
@@ -25,7 +27,12 @@ internal sealed class BrokerIdentity(string directory) {
     }
 
     var encrypted = File.ReadAllBytes(PrivatePath);
-    var clear = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+    byte[] clear;
+    try { clear = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser); }
+    catch (CryptographicException error) {
+      throw new PfwException(PfwErrorCode.BrokerIdentityDamaged, null, error);
+    }
+
     try {
       // Schannel cannot use an ephemeral imported private key for TLS on Windows.
       // Without PersistKeySet, the temporary user key is removed with the certificate handle.
@@ -37,7 +44,10 @@ internal sealed class BrokerIdentity(string directory) {
       }
 
       certificate.Dispose();
-      throw new InvalidDataException("Broker certificate has no private key.");
+      throw new PfwException(PfwErrorCode.BrokerIdentityDamaged);
+    }
+    catch (CryptographicException error) {
+      throw new PfwException(PfwErrorCode.BrokerIdentityDamaged, null, error);
     }
     finally { CryptographicOperations.ZeroMemory(clear); }
   }
@@ -49,7 +59,7 @@ internal sealed class BrokerIdentity(string directory) {
   public void RenewServerCertificate() {
     if (!File.Exists(PrivatePath) ||
         !File.Exists(PublicPath)) {
-      throw new InvalidOperationException("Broker identity does not exist; initialize it first.");
+      throw new PfwException(PfwErrorCode.BrokerIdentityMissing, $"no broker identity was found in {directory}");
     }
 
     WriteNewIdentity();
@@ -61,7 +71,7 @@ internal sealed class BrokerIdentity(string directory) {
       return null;
     }
 
-    using var certificate = X509CertificateLoader.LoadCertificateFromFile(PublicPath);
+    using var certificate = PfwCertificateFile.Load(PublicPath, PfwErrorCode.BrokerIdentityDamaged);
     return certificate.NotAfter.ToUniversalTime();
   }
 
@@ -96,7 +106,7 @@ internal sealed class BrokerIdentity(string directory) {
   ///   never leaves the previous certificate accepted.
   /// </summary>
   public void ReplaceClient(string certificatePath, string origin) {
-    using var certificate = X509CertificateLoader.LoadCertificateFromFile(certificatePath);
+    using var certificate = PfwCertificateFile.Load(certificatePath);
     var fingerprint = Fingerprint(certificate);
     if (!File.Exists(Path.Combine(ClientsPath, fingerprint + ".origin"))) {
       ApproveClient(certificatePath, origin);
@@ -139,10 +149,10 @@ internal sealed class BrokerIdentity(string directory) {
     if (origin.Length is < 5 or > 80 ||
         !origin.StartsWith("wsl:", StringComparison.Ordinal) ||
         origin.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not (':' or '-' or '_' or '.'))) {
-      throw new ArgumentException("Invalid origin identifier.", nameof(origin));
+      throw new PfwException(PfwErrorCode.InvalidOrigin);
     }
 
-    using var certificate = X509CertificateLoader.LoadCertificateFromFile(certificatePath);
+    using var certificate = PfwCertificateFile.Load(certificatePath);
     CheckValidity(certificate);
     Directory.CreateDirectory(ClientsPath);
     var fingerprint = Fingerprint(certificate);
@@ -151,7 +161,7 @@ internal sealed class BrokerIdentity(string directory) {
 
     if (File.Exists(publicPath) ||
         File.Exists(originPath)) {
-      throw new InvalidOperationException("Client is already paired; revoke it before replacing.");
+      throw new PfwException(PfwErrorCode.ClientAlreadyPaired);
     }
 
     File.WriteAllBytes(publicPath, certificate.Export(X509ContentType.Cert));
@@ -180,13 +190,14 @@ internal sealed class BrokerIdentity(string directory) {
         ? origin + "#" + fingerprint
         : null;
     }
-    catch (Exception error) when (error is IOException or CryptographicException or InvalidDataException) {
+    catch (Exception error) when (error is IOException or CryptographicException or PfwException) {
+      // An expired or unreadable pairing is a refusal, never an error the peer could observe.
       return null;
     }
   }
 
   public void ApproveAgentClient(string certificatePath) {
-    using var certificate = X509CertificateLoader.LoadCertificateFromFile(certificatePath);
+    using var certificate = PfwCertificateFile.Load(certificatePath);
     CheckValidity(certificate);
     var fingerprint = Fingerprint(certificate);
     var publicPath = Path.Combine(ClientsPath, fingerprint + ".cer");
@@ -195,7 +206,7 @@ internal sealed class BrokerIdentity(string directory) {
     if (!File.Exists(publicPath) ||
         !File.Exists(originPath) ||
         !CryptographicOperations.FixedTimeEquals(File.ReadAllBytes(publicPath), certificate.RawData)) {
-      throw new InvalidOperationException("Client must be paired for pinentry before approving gpg-agent access.");
+      throw new PfwException(PfwErrorCode.ClientNotPaired);
     }
 
     var agentPath = Path.Combine(ClientsPath, fingerprint + ".agent-extra");
@@ -308,7 +319,7 @@ internal sealed class BrokerIdentity(string directory) {
     var now = DateTime.UtcNow;
     if (certificate.NotBefore.ToUniversalTime() > now ||
         certificate.NotAfter.ToUniversalTime() <= now) {
-      throw new InvalidDataException("Certificate is outside its validity period.");
+      throw new PfwException(PfwErrorCode.CertificateNotValid);
     }
   }
 }

@@ -8,6 +8,8 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using PinentryForWindows.Broker;
+using PinentryForWindows.Errors;
+using PinentryForWindows.Tests.Shared;
 
 namespace PinentryForWindows.Tests.Broker;
 
@@ -84,7 +86,7 @@ public sealed class BrokerTlsAlpnTests {
       var clientTask = AuthenticateClientAsync(clientStream, clientCert, BrokerProtocols.GpgAgentExtra,
         TestContext.Current.CancellationToken);
 
-      await Assert.ThrowsAsync<AuthenticationException>(() => serverTask);
+      await PfwAssert.ThrowsAsync(PfwErrorCode.ClientRejectedNoAgentAccess, () => serverTask);
       try {
         await using var clientTls = await clientTask;
       }
@@ -114,8 +116,7 @@ public sealed class BrokerTlsAlpnTests {
 
       var serverError = await Record.ExceptionAsync(() => serverTask);
       var clientError = await Record.ExceptionAsync(() => clientTask);
-      Assert.True(serverError is AuthenticationException or IOException,
-        $"Expected handshake failure on server, got: {serverError}");
+      Assert.Equal(PfwErrorCode.TlsHandshakeFailed, Assert.IsType<PfwException>(serverError).Code);
       Assert.True(clientError is AuthenticationException or IOException,
         $"Expected handshake failure on client, got: {clientError}");
     }

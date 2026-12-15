@@ -3,6 +3,8 @@
 
 using System.Diagnostics;
 using System.Security.Cryptography;
+using Microsoft.Win32;
+using PinentryForWindows.Broker;
 using PinentryForWindows.Cache;
 
 namespace PinentryForWindows.Tests.Cli;
@@ -53,6 +55,48 @@ public sealed class CliCompatibilityTests {
       Assert.NotEqual(0, result.ExitCode);
       Assert.Contains("Usage:", result.StdErr);
       Assert.DoesNotContain(SENSITIVE_ARGUMENT, result.StdErr);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Theory]
+  [InlineData("PFW101", "sensitive-cli-argument")]
+  [InlineData("PFW101", "broker", "sensitive-cli-argument")]
+  [InlineData("PFW102", "configure", "--sensitive-cli-argument")]
+  [InlineData("PFW102", "doctor", "--sensitive-cli-argument")]
+  [InlineData("PFW103", "cache", "clear", "sensitive-cli-argument")]
+  public async Task Usage_errors_exit_with_2_and_a_code_without_echoing_arguments(string code, params string[] args) {
+    var directory = TestDirectory();
+    try {
+      var result = await RunAsync(directory, args);
+      Assert.Equal(2, result.ExitCode);
+      Assert.Contains($"error {code}: ", result.StdErr, StringComparison.Ordinal);
+      Assert.Contains("errors.md#" + code.ToLowerInvariant(), result.StdErr, StringComparison.Ordinal);
+      Assert.DoesNotContain("sensitive-cli-argument", result.StdErr + result.StdOut, StringComparison.Ordinal);
+      Assert.Empty(result.StdOut);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Broker_start_releases_captured_output_while_the_broker_keeps_running() {
+    using (var registration = Registry.LocalMachine.OpenSubKey(
+             @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\" +
+             HyperVEndpoint.ServiceId)) {
+      Assert.SkipWhen(registration is null, "The broker only runs where the Hyper-V service is registered.");
+    }
+
+    var directory = TestDirectory();
+    try {
+      // Without paired clients the broker never listens, so this does not compete with an installed one.
+      Assert.Equal(0, (await RunAsync(directory, "broker", "init")).ExitCode);
+      var started = await RunAsync(directory, "broker", "start"); // Reads to the end of both pipes.
+      try {
+        Assert.Equal(0, started.ExitCode);
+        Assert.Contains("Broker started", started.StdOut, StringComparison.Ordinal);
+        Assert.Equal(0, (await RunAsync(directory, "broker", "status")).ExitCode);
+      }
+      finally { await RunAsync(directory, "broker", "stop"); }
     }
     finally { Directory.Delete(directory, true); }
   }

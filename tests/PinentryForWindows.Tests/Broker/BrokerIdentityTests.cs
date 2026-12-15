@@ -4,6 +4,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using PinentryForWindows.Broker;
+using PinentryForWindows.Errors;
+using PinentryForWindows.Tests.Shared;
 
 namespace PinentryForWindows.Tests.Broker;
 
@@ -25,8 +27,9 @@ public sealed class BrokerIdentityTests {
       File.WriteAllBytes(publicPath, client.Export(X509ContentType.Cert));
 
       Assert.Null(identity.OriginFor(client));
-      Assert.Throws<ArgumentException>(() => identity.ApproveClient(publicPath, "windows"));
+      PfwAssert.Throws(PfwErrorCode.InvalidOrigin, () => identity.ApproveClient(publicPath, "windows"));
       identity.ApproveClient(publicPath, "wsl:archlinux");
+      PfwAssert.Throws(PfwErrorCode.ClientAlreadyPaired, () => identity.ApproveClient(publicPath, "wsl:archlinux"));
       Assert.StartsWith("wsl:archlinux#", identity.OriginFor(client));
       Assert.Contains("archlinux", identity.PairedDistributions(), StringComparer.Ordinal);
       identity.RevokeClient(client);
@@ -46,7 +49,7 @@ public sealed class BrokerIdentityTests {
     try {
       var identity = new BrokerIdentity(directory);
       Assert.Null(identity.ServerCertificateExpiry());
-      Assert.Throws<InvalidOperationException>(identity.RenewServerCertificate);
+      PfwAssert.Throws(PfwErrorCode.BrokerIdentityMissing, identity.RenewServerCertificate);
 
       byte[] before;
       using (var server = identity.GetOrCreateServerCertificate()) { before = server.RawData; }
@@ -107,7 +110,7 @@ public sealed class BrokerIdentityTests {
       var identity = new BrokerIdentity(directory);
       using var client = CreateClient(directory, "client.cer", out var publicPath);
 
-      Assert.Throws<InvalidOperationException>(() => identity.ApproveAgentClient(publicPath));
+      PfwAssert.Throws(PfwErrorCode.ClientNotPaired, () => identity.ApproveAgentClient(publicPath));
       Assert.False(identity.IsAgentClientApproved(client));
 
       identity.ApproveClient(publicPath, "wsl:archlinux");
@@ -147,6 +150,32 @@ public sealed class BrokerIdentityTests {
       Assert.False(identity.IsAgentClientApproved(previous));
       Assert.False(identity.IsAgentClientApproved(renewed));
       Assert.StartsWith("wsl:archlinux#", identity.OriginFor(renewed));
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public void Expired_client_is_refused_without_an_error() {
+    var directory = TestDirectory();
+    try {
+      var identity = new BrokerIdentity(directory);
+      using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+      var request = new CertificateRequest("CN=pfw-test-client", key, HashAlgorithmName.SHA256);
+      using var expired =
+        request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(-1));
+      var publicPath = Path.Combine(directory, "expired.cer");
+      File.WriteAllBytes(publicPath, expired.Export(X509ContentType.Cert));
+      PfwAssert.Throws(PfwErrorCode.CertificateNotValid, () => identity.ApproveClient(publicPath, "wsl:archlinux"));
+
+      // A pairing that expired after it was approved.
+      var fingerprint = expired.GetCertHashString(HashAlgorithmName.SHA256);
+      var clients = Path.Combine(directory, "clients");
+      Directory.CreateDirectory(clients);
+      File.WriteAllBytes(Path.Combine(clients, fingerprint + ".cer"), expired.RawData);
+      File.WriteAllText(Path.Combine(clients, fingerprint + ".origin"), "wsl:archlinux");
+      Assert.Single(identity.ClientPairings());
+      Assert.Null(identity.OriginFor(expired));
+      Assert.False(identity.IsAgentClientApproved(expired));
     }
     finally { Directory.Delete(directory, true); }
   }

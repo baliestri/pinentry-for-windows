@@ -5,10 +5,11 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using PinentryForWindows.Core.Contracts;
 using PinentryForWindows.Diagnostics;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Ui;
 
-internal sealed class UiCoordinator : IPinentryUi {
+internal sealed class UiCoordinator(Action<PfwErrorCode> reportError) : IPinentryUi {
   public ValueTask<PasswordPromptResult?> PromptAsync(PromptRequest request, CancellationToken ct) {
     VerboseLog.Write(VerboseEvent.PromptQueued);
     var task = Task.Run(() =>
@@ -23,15 +24,32 @@ internal sealed class UiCoordinator : IPinentryUi {
                                                      deadline.IsCancellationRequested) {
         throw new TimeoutException("Pinentry prompt timed out.", error);
       }
+      catch (Exception error) when (error is not OperationCanceledException) {
+        // The agent only receives an Assuan number, so the reason is reported here.
+        reportError(error switch {
+          PfwException known => known.Code,
+          SecretTooLongException => PfwErrorCode.PassphraseTooLong,
+          var _ => PfwErrorCode.PromptHelperFailed
+        });
+        throw;
+      }
     }, ct);
     return new ValueTask<PasswordPromptResult?>(task);
   }
 
   public ValueTask<bool> ConfirmAsync(DialogRequest request, CancellationToken ct)
-    => new(Task.Run(() => UiGate.Run(() => WindowsDialogService.Show(request, ct), ct), ct));
+    => new(Task.Run(() => ShowDialog(request, ct), ct));
 
   public ValueTask MessageAsync(DialogRequest request, CancellationToken ct)
-    => new(Task.Run(() => UiGate.Run(() => WindowsDialogService.Show(request, ct), ct), ct));
+    => new(Task.Run(() => ShowDialog(request, ct), ct));
+
+  private bool ShowDialog(DialogRequest request, CancellationToken ct) {
+    try { return UiGate.Run(() => WindowsDialogService.Show(request, ct), ct); }
+    catch (Exception error) when (error is not (OperationCanceledException or TimeoutException)) {
+      reportError(PfwErrorCode.WindowsSecurityFailed);
+      throw;
+    }
+  }
 
   private static PasswordPromptResult? RunWorker(PromptRequest request, CancellationToken ct) {
     AnonymousPipeServerStream toChild;

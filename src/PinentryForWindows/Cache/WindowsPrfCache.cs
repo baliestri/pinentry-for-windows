@@ -8,10 +8,15 @@ using System.Text;
 using AssuanLibrary.Protocol;
 using PinentryForWindows.Core.Contracts;
 using PinentryForWindows.Diagnostics;
+using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Cache;
 
-internal sealed class WindowsPrfCache(string directory, IPrfProvider provider) : IPinentryCache {
+internal sealed class WindowsPrfCache(
+  string directory,
+  IPrfProvider provider,
+  Action<PfwErrorCode>? reportError = null
+) : IPinentryCache {
   private const int MAX_SECRET = 4096;
   private readonly static byte[] _magic = "PFW3"u8.ToArray();
   private readonly static TimeSpan _lockBudget = TimeSpan.FromSeconds(10);
@@ -53,6 +58,7 @@ internal sealed class WindowsPrfCache(string directory, IPrfProvider provider) :
     try { prf = await provider.DeriveAsync(credential, salt, ct).ConfigureAwait(false); }
     catch (Exception) {
       VerboseLog.Write(VerboseEvent.CacheLookupFailed);
+      ReportUnavailable(ct);
       throw;
     }
 
@@ -100,6 +106,7 @@ internal sealed class WindowsPrfCache(string directory, IPrfProvider provider) :
     }
     catch {
       VerboseLog.Write(VerboseEvent.CacheStoreFailed);
+      ReportUnavailable(ct);
       if (newCredential) {
         if (File.Exists(CredentialPath)) {
           File.Delete(CredentialPath);
@@ -130,6 +137,13 @@ internal sealed class WindowsPrfCache(string directory, IPrfProvider provider) :
     var path = EntryPath(origin, key);
     if (File.Exists(path)) {
       File.Delete(path);
+    }
+  }
+
+  // The session goes on without the cache, so this is the only trace the user gets.
+  private void ReportUnavailable(CancellationToken ct) {
+    if (!ct.IsCancellationRequested) {
+      reportError?.Invoke(PfwErrorCode.HelloCacheUnavailable);
     }
   }
 
