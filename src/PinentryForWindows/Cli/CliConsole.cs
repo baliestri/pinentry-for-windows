@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using Spectre.Console;
+using static PinentryForWindows.Cli.CliTheme;
 
 namespace PinentryForWindows.Cli;
 
@@ -52,7 +53,7 @@ internal static class CliConsole {
   }
 
   public static void WriteBanner(IAnsiConsole console, string subtitle) {
-    console.MarkupLine($"[bold #6D0561]{Markup.Escape(PRODUCT_TITLE)}[/] [dim]{Markup.Escape(subtitle)}[/]");
+    console.MarkupLine($"[{ACCENT}]{Markup.Escape(PRODUCT_TITLE)}[/] [dim]{Markup.Escape(subtitle)}[/]");
     console.WriteLine();
   }
 
@@ -67,61 +68,61 @@ internal static class CliConsole {
     console.MarkupLine("Native GnuPG pinentry for Windows and WSL2");
     console.WriteLine();
 
-    console.MarkupLine("[bold #6D0561]Usage:[/] [darkorange]pfw[/] [yellow][[OPTIONS]][/] [yellow][[COMMAND]][/]");
-    console.MarkupLine("       [darkorange]pfw[/]  [dim]Run in GnuPG Assuan pinentry mode (no arguments)[/]");
+    console.MarkupLine($"[{ACCENT}]Usage:[/] [{COMMAND}]pfw[/] [{ARGUMENT}][[OPTIONS]][/] [{ARGUMENT}][[COMMAND]][/]");
+    console.MarkupLine($"       [{COMMAND}]pfw[/]  [dim]Run in GnuPG Assuan pinentry mode (no arguments)[/]");
     console.WriteLine();
 
     WriteList(console, "Options:", [
-      ("[darkorange]-h, --help[/]", "Print help"),
-      ("[darkorange]-V, --version[/]", "Print version and license"),
-      ("[darkorange]--no-color[/]", "Disable colored output (applies to any command)")
+      ($"[{COMMAND}]-h, --help[/]", "Print help"),
+      ($"[{COMMAND}]-V, --version[/]", "Print version and license"),
+      ($"[{COMMAND}]--no-color[/]", "Disable colored output (applies to any command)")
     ]);
 
     WriteList(console, "Commands:", [
-      ("[darkorange]doctor[/]", "Check prerequisites, GnuPG, cache, and WSL2 bridge"),
-      ("[darkorange]configure[/]", "Guided setup or teardown for Windows GnuPG and WSL2 bridge"),
-      ("[darkorange]cache[/]", "Manage the Windows Hello-protected passphrase cache"),
-      ("[darkorange]broker[/]", "Manage the Windows WSL2 broker and autostart"),
-      ("[darkorange]client[/]", "Manage paired WSL2 client certificates and agent access")
+      ($"[{COMMAND}]doctor[/]", "Check prerequisites, GnuPG, cache, and WSL2 bridge"),
+      ($"[{COMMAND}]configure[/]", "Guided setup or teardown for Windows GnuPG and WSL2 bridge"),
+      ($"[{COMMAND}]cache[/]", "Manage the Windows Hello-protected passphrase cache"),
+      ($"[{COMMAND}]broker[/]", "Manage the Windows WSL2 broker and autostart"),
+      ($"[{COMMAND}]client[/]", "Manage paired WSL2 client certificates and agent access")
     ]);
 
-    console.MarkupLine("See '[darkorange]pfw <command> --help[/]' for more information on a specific command.");
+    console.MarkupLine($"See '[{COMMAND}]pfw <command> --help[/]' for more information on a specific command.");
   }
 
   public static bool WriteCommandHelp(string command, TextWriter? output = null) {
     var console = CreateConsole(output);
     switch (command) {
       case "doctor":
-        console.MarkupLine("[bold #6D0561]Usage:[/] [darkorange]pfw doctor[/] [yellow][[OPTIONS]][/]");
+        console.MarkupLine($"[{ACCENT}]Usage:[/] [{COMMAND}]pfw doctor[/] [{ARGUMENT}][[OPTIONS]][/]");
         console.WriteLine();
         WriteList(console, "Options:", [
-          ("[darkorange]--fix[/]", "Attempt to repair fixable issues"),
-          ("[darkorange]-y, --yes[/]", "Confirm all prompts automatically")
+          ($"[{COMMAND}]--fix[/]", "Attempt to repair fixable issues"),
+          ($"[{COMMAND}]-y, --yes[/]", "Confirm all prompts automatically")
         ]);
         return true;
       case "configure":
-        console.MarkupLine("[bold #6D0561]Usage:[/] [darkorange]pfw configure[/] [yellow][[OPTIONS]][/]");
+        console.MarkupLine($"[{ACCENT}]Usage:[/] [{COMMAND}]pfw configure[/] [{ARGUMENT}][[OPTIONS]][/]");
         console.WriteLine();
         WriteList(console, "Options:", [
-          ("[darkorange]--gpg[/]", "Configure Windows gpg-agent.conf"),
-          ("[darkorange]--bridge[/]", "Configure the WSL2 broker and optional pairing"),
-          ("[darkorange]--print-only[/]", "Print the pinentry-program line without editing files"),
-          ("[darkorange]--undo[/]", "Restore/remove gpg-agent.conf (with --clear-cache / --reset-broker)"),
-          ("[darkorange]--distro[/] [yellow]<NAME>[/]", "WSL distribution name when pairing"),
-          ("[darkorange]--relay-cert[/] [yellow]<PATH>[/]", "Path to the WSL relay client.cer"),
-          ("[darkorange]--enable-gpg-agent[/]", "Approve and enable S.gpg-agent.extra forwarding"),
-          ("[darkorange]--enable-ssh-agent[/]", "Approve and enable use of the Windows SSH keys"),
-          ("[darkorange]--autostart[/]", "Enable HKCU sign-in autostart for the broker"),
-          ("[darkorange]--start[/]", "Start the background broker immediately"),
-          ("[darkorange]--no-restart-agent[/]", "Skip restarting gpg-agent"),
-          ("[darkorange]-y, --yes[/]", "Confirm prompts automatically")
+          ($"[{COMMAND}]--gpg[/]", "Configure Windows gpg-agent.conf"),
+          ($"[{COMMAND}]--bridge[/]", "Configure the WSL2 broker and optional pairing"),
+          ($"[{COMMAND}]--print-only[/]", "Print the pinentry-program line without editing files"),
+          ($"[{COMMAND}]--undo[/]", "Restore/remove gpg-agent.conf (with --clear-cache / --reset-broker)"),
+          ($"[{COMMAND}]--distro[/] [{ARGUMENT}]<NAME>[/]", "WSL distribution name when pairing"),
+          ($"[{COMMAND}]--relay-cert[/] [{ARGUMENT}]<PATH>[/]", "Path to the WSL relay client.cer"),
+          ($"[{COMMAND}]--enable-gpg-agent[/]", "Approve and enable S.gpg-agent.extra forwarding"),
+          ($"[{COMMAND}]--enable-ssh-agent[/]", "Approve and enable use of the Windows SSH keys"),
+          ($"[{COMMAND}]--autostart[/]", "Enable HKCU sign-in autostart for the broker"),
+          ($"[{COMMAND}]--start[/]", "Start the background broker immediately"),
+          ($"[{COMMAND}]--no-restart-agent[/]", "Skip restarting gpg-agent"),
+          ($"[{COMMAND}]-y, --yes[/]", "Confirm prompts automatically")
         ]);
         return true;
       case "cache":
-        console.MarkupLine("[bold #6D0561]Usage:[/] [darkorange]pfw cache clear[/] [yellow][[<KEY|DIR>]][/]");
+        console.MarkupLine($"[{ACCENT}]Usage:[/] [{COMMAND}]pfw cache clear[/] [{ARGUMENT}][[<KEY|DIR>]][/]");
         console.WriteLine();
         WriteList(console, "Commands:", [
-          ("[darkorange]clear[/] [yellow][[<KEY|DIR>]][/]",
+          ($"[{COMMAND}]clear[/] [{ARGUMENT}][[<KEY|DIR>]][/]",
             "Clear all entries, a local 40-hex keygrip, or an explicit data dir")
         ]);
         return true;
@@ -138,44 +139,45 @@ internal static class CliConsole {
 
   private static void WriteBrokerHelp(IAnsiConsole console) {
     console.MarkupLine(
-      "[bold #6D0561]Usage:[/] [darkorange]pfw broker[/] [yellow]<SUBCOMMAND>[/] [yellow][[OPTIONS]][/]");
+      $"[{ACCENT}]Usage:[/] [{COMMAND}]pfw broker[/] [{ARGUMENT}]<SUBCOMMAND>[/] [{ARGUMENT}][[OPTIONS]][/]");
     console.WriteLine();
     WriteList(console, "Subcommands:", [
-      ("[darkorange]init[/] [yellow][[<DIR>]][/]", "Create or load the Windows broker identity"),
-      ("[darkorange]renew[/] [yellow][[<DIR>]][/]", "Renew the broker certificate while keeping paired clients"),
-      ("[darkorange]reset[/] [yellow][[<DIR>]][/]", "Remove local broker identity and paired clients"),
-      ("[darkorange]run[/] [yellow][[<DIR>]] [[OPTIONS]][/]", "Run the broker in the foreground"),
-      ("[darkorange]start[/] [yellow][[<DIR>]] [[OPTIONS]][/]", "Start the broker hidden in the background"),
-      ("[darkorange]stop[/] [yellow][[<DIR>]][/]", "Stop the background broker"),
-      ("[darkorange]status[/] [yellow][[<DIR>]][/]", "Check if the background broker is running"),
-      ("[darkorange]autostart enable[/] [yellow][[<DIR>]] [[OPTIONS]][/]", "Enable HKCU sign-in autostart"),
-      ("[darkorange]autostart disable[/]", "Remove HKCU sign-in autostart"),
-      ("[darkorange]vm-id[/] [yellow]<DISTRO>[/]", "Print the running WSL2 VM ID for a distribution")
+      ($"[{COMMAND}]init[/] [{ARGUMENT}][[<DIR>]][/]", "Create or load the Windows broker identity"),
+      ($"[{COMMAND}]renew[/] [{ARGUMENT}][[<DIR>]][/]", "Renew the broker certificate while keeping paired clients"),
+      ($"[{COMMAND}]reset[/] [{ARGUMENT}][[<DIR>]][/]", "Remove local broker identity and paired clients"),
+      ($"[{COMMAND}]run[/] [{ARGUMENT}][[<DIR>]] [[OPTIONS]][/]", "Run the broker in the foreground"),
+      ($"[{COMMAND}]start[/] [{ARGUMENT}][[<DIR>]] [[OPTIONS]][/]", "Start the broker hidden in the background"),
+      ($"[{COMMAND}]stop[/] [{ARGUMENT}][[<DIR>]][/]", "Stop the background broker"),
+      ($"[{COMMAND}]status[/] [{ARGUMENT}][[<DIR>]][/]", "Check if the background broker is running"),
+      ($"[{COMMAND}]autostart enable[/] [{ARGUMENT}][[<DIR>]] [[OPTIONS]][/]", "Enable HKCU sign-in autostart"),
+      ($"[{COMMAND}]autostart disable[/]", "Remove HKCU sign-in autostart"),
+      ($"[{COMMAND}]vm-id[/] [{ARGUMENT}]<DISTRO>[/]", "Print the running WSL2 VM ID for a distribution")
     ]);
     WriteList(console, "Options for run, start and autostart enable:", [
-      ("[darkorange]--enable-gpg-agent[/]", "Forward S.gpg-agent.extra to clients with approve-agent"),
-      ("[darkorange]--gpg-extra-socket[/] [yellow]<PATH>[/]", "Override the S.gpg-agent.extra socket file"),
-      ("[darkorange]--enable-ssh-agent[/]", "Let clients with approve-ssh use the Windows SSH keys"),
-      ("[darkorange]--ssh-agent-pipe[/] [yellow]<NAME>[/]", "Override the SSH agent pipe (openssh-ssh-agent)")
+      ($"[{COMMAND}]--enable-gpg-agent[/]", "Forward S.gpg-agent.extra to clients with approve-agent"),
+      ($"[{COMMAND}]--gpg-extra-socket[/] [{ARGUMENT}]<PATH>[/]", "Override the S.gpg-agent.extra socket file"),
+      ($"[{COMMAND}]--enable-ssh-agent[/]", "Let clients with approve-ssh use the Windows SSH keys"),
+      ($"[{COMMAND}]--ssh-agent-pipe[/] [{ARGUMENT}]<NAME>[/]", "Override the SSH agent pipe (openssh-ssh-agent)")
     ]);
   }
 
   private static void WriteClientHelp(IAnsiConsole console) {
     console.MarkupLine(
-      "[bold #6D0561]Usage:[/] [darkorange]pfw client[/] [yellow]<SUBCOMMAND>[/] [yellow][[OPTIONS]][/]");
+      $"[{ACCENT}]Usage:[/] [{COMMAND}]pfw client[/] [{ARGUMENT}]<SUBCOMMAND>[/] [{ARGUMENT}][[OPTIONS]][/]");
     console.WriteLine();
     WriteList(console, "Subcommands:", [
-      ("[darkorange]approve[/] [yellow]<CERT> <ORIGIN>[/]", "Pair a WSL2 client certificate (e.g. wsl:archlinux)"),
-      ("[darkorange]replace[/] [yellow]<CERT> <ORIGIN>[/]",
+      ($"[{COMMAND}]approve[/] [{ARGUMENT}]<CERT> <ORIGIN>[/]", "Pair a WSL2 client certificate (e.g. wsl:archlinux)"),
+      ($"[{COMMAND}]replace[/] [{ARGUMENT}]<CERT> <ORIGIN>[/]",
         "Replace a renewed client certificate (drops agent and SSH approval)"),
-      ("[darkorange]revoke[/] [yellow]<CERT>[/]", "Revoke a paired client certificate"),
-      ("[darkorange]approve-agent[/] [yellow]<CERT>[/]", "Allow a paired client to reach Windows S.gpg-agent.extra"),
-      ("[darkorange]revoke-agent[/] [yellow]<CERT>[/]", "Revoke S.gpg-agent.extra access while keeping pinentry"),
-      ("[darkorange]approve-ssh[/] [yellow]<CERT>[/]", "Allow a paired client to use the Windows SSH keys"),
-      ("[darkorange]revoke-ssh[/] [yellow]<CERT>[/]", "Revoke use of the Windows SSH keys while keeping pinentry")
+      ($"[{COMMAND}]revoke[/] [{ARGUMENT}]<CERT>[/]", "Revoke a paired client certificate"),
+      ($"[{COMMAND}]approve-agent[/] [{ARGUMENT}]<CERT>[/]",
+        "Allow a paired client to reach Windows S.gpg-agent.extra"),
+      ($"[{COMMAND}]revoke-agent[/] [{ARGUMENT}]<CERT>[/]", "Revoke S.gpg-agent.extra access while keeping pinentry"),
+      ($"[{COMMAND}]approve-ssh[/] [{ARGUMENT}]<CERT>[/]", "Allow a paired client to use the Windows SSH keys"),
+      ($"[{COMMAND}]revoke-ssh[/] [{ARGUMENT}]<CERT>[/]", "Revoke use of the Windows SSH keys while keeping pinentry")
     ]);
     WriteList(console, "Options:", [
-      ("[darkorange]--broker-dir[/] [yellow]<DIR>[/]", "Override the default broker directory")
+      ($"[{COMMAND}]--broker-dir[/] [{ARGUMENT}]<DIR>[/]", "Override the default broker directory")
     ]);
   }
 
@@ -195,8 +197,8 @@ internal static class CliConsole {
     var (sha, date) = GetBuildMetadata();
     var displayVersion = FormatDisplayVersion(productVersion);
     console.MarkupLine(
-      $"[bold #6D0561]{Markup.Escape(PRODUCT_TITLE)}[/] [darkorange]{Markup.Escape(displayVersion)}[/] " +
-      $"[dim]([/][yellow]{Markup.Escape(sha)}[/] [dim]{Markup.Escape(date)}, {Markup.Escape(LICENSE_TEXT)})[/]");
+      $"[{ACCENT}]{Markup.Escape(PRODUCT_TITLE)}[/] [{COMMAND}]{Markup.Escape(displayVersion)}[/] " +
+      $"[dim]([/][{ARGUMENT}]{Markup.Escape(sha)}[/] [dim]{Markup.Escape(date)}, {Markup.Escape(LICENSE_TEXT)})[/]");
   }
 
   private static string FormatDisplayVersion(string productVersion)
@@ -221,7 +223,7 @@ internal static class CliConsole {
   }
 
   private static void WriteList(IAnsiConsole console, string heading, (string Left, string Right)[] rows) {
-    console.MarkupLine($"[bold #6D0561]{Markup.Escape(heading)}[/]");
+    console.MarkupLine($"[{ACCENT}]{Markup.Escape(heading)}[/]");
     var grid = new Grid();
     grid.AddColumn(new GridColumn { Padding = new Padding(2, 0, 3, 0), NoWrap = true });
     grid.AddColumn(new GridColumn { Padding = new Padding(0, 0, 0, 0) });

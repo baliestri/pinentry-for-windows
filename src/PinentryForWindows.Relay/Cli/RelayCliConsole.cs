@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using Spectre.Console;
+using static PinentryForWindows.Cli.CliTheme;
 
 namespace PinentryForWindows.Relay.Cli;
 
@@ -52,7 +53,7 @@ internal static class RelayCliConsole {
   }
 
   public static void WriteBanner(IAnsiConsole console, string subtitle) {
-    console.MarkupLine($"[bold #6D0561]{Markup.Escape(PRODUCT_TITLE)}[/] [dim]{Markup.Escape(subtitle)}[/]");
+    console.MarkupLine($"[{ACCENT}]{Markup.Escape(PRODUCT_TITLE)}[/] [dim]{Markup.Escape(subtitle)}[/]");
     console.WriteLine();
   }
 
@@ -68,65 +69,66 @@ internal static class RelayCliConsole {
     console.WriteLine();
 
     console.MarkupLine(
-      "[bold #6D0561]Usage:[/] [darkorange]pfw-relay[/] [yellow][[OPTIONS]][/] [yellow][[COMMAND]][/]");
+      $"[{ACCENT}]Usage:[/] [{COMMAND}]pfw-relay[/] [{ARGUMENT}][[OPTIONS]][/] [{ARGUMENT}][[COMMAND]][/]");
     console.MarkupLine(
-      "       [darkorange]pfw-relay[/] [yellow][[--run <DIR>]][/]  [dim]Run in GnuPG Assuan pinentry mode[/]");
+      $"       [{COMMAND}]pfw-relay[/] [{ARGUMENT}][[--run <DIR>]][/]  [dim]Run in GnuPG Assuan pinentry mode[/]");
     console.WriteLine();
 
     WriteList(console, "Options:", [
-      ("[darkorange]-h, --help[/]", "Print help"),
-      ("[darkorange]-V, --version[/]", "Print version and license"),
-      ("[darkorange]--no-color[/]", "Disable colored output (applies to any command)"),
-      ("[darkorange]--run[/] [yellow]<DIR>[/]", "Serve Assuan pinentry using an explicit relay directory")
+      ($"[{COMMAND}]-h, --help[/]", "Print help"),
+      ($"[{COMMAND}]-V, --version[/]", "Print version and license"),
+      ($"[{COMMAND}]--no-color[/]", "Disable colored output (applies to any command)"),
+      ($"[{COMMAND}]--run[/] [{ARGUMENT}]<DIR>[/]", "Serve Assuan pinentry using an explicit relay directory")
     ]);
 
     WriteList(console, "Commands:", [
-      ("[darkorange]doctor[/]", "Check identity, permissions, GnuPG, and agent relay"),
-      ("[darkorange]configure[/]", "Guided setup or teardown for WSL2 pinentry and agent relay"),
-      ("[darkorange]identity[/]", "Manage the Linux TLS client identity and broker pin"),
-      ("[darkorange]agent[/]", "Expose the Windows gpg-agent and SSH agent on 0600 Unix sockets")
+      ($"[{COMMAND}]doctor[/]", "Check identity, permissions, GnuPG, and agent relay"),
+      ($"[{COMMAND}]configure[/]", "Guided setup or teardown for WSL2 pinentry and agent relay"),
+      ($"[{COMMAND}]identity[/]", "Manage the Linux TLS client identity and broker pin"),
+      ($"[{COMMAND}]agent[/]", "Expose the Windows gpg-agent and SSH agent on 0600 Unix sockets")
     ]);
 
-    console.MarkupLine("See '[darkorange]pfw-relay <command> --help[/]' for more information on a specific command.");
+    console.MarkupLine($"See '[{COMMAND}]pfw-relay <command> --help[/]' for more information on a specific command.");
   }
 
   public static bool WriteCommandHelp(string command, TextWriter? output = null) {
     var console = CreateConsole(output);
     switch (command) {
       case "doctor":
-        console.MarkupLine("[bold #6D0561]Usage:[/] [darkorange]pfw-relay doctor[/] [yellow][[OPTIONS]][/]");
+        console.MarkupLine($"[{ACCENT}]Usage:[/] [{COMMAND}]pfw-relay doctor[/] [{ARGUMENT}][[OPTIONS]][/]");
         console.WriteLine();
         WriteList(console, "Options:", [
-          ("[darkorange]--fix[/]", "Attempt to repair fixable issues"),
-          ("[darkorange]-y, --yes[/]", "Confirm all prompts automatically"),
-          ("[darkorange]--dir[/] [yellow]<DIR>[/]", "Override the default relay directory")
+          ($"[{COMMAND}]--fix[/]", "Attempt to repair fixable issues"),
+          ($"[{COMMAND}]-y, --yes[/]", "Confirm all prompts automatically"),
+          ($"[{COMMAND}]--dir[/] [{ARGUMENT}]<DIR>[/]", "Override the default relay directory")
         ]);
         return true;
       case "configure":
-        console.MarkupLine("[bold #6D0561]Usage:[/] [darkorange]pfw-relay configure[/] [yellow][[OPTIONS]][/]");
+        console.MarkupLine($"[{ACCENT}]Usage:[/] [{COMMAND}]pfw-relay configure[/] [{ARGUMENT}][[OPTIONS]][/]");
         console.WriteLine();
         WriteList(console, "Options:", [
-          ("[darkorange]--dir[/] [yellow]<DIR>[/]", "Override the default relay directory"),
-          ("[darkorange]--broker-cert[/] [yellow]<PATH>[/]", "Pin Windows broker.cer (--replace-broker to replace)"),
-          ("[darkorange]--activate-pinentry[/]", "Configure WSL gpg-agent.conf pinentry-program"),
-          ("[darkorange]--start-agent[/]", "Start the background S.gpg-agent.extra relay"),
-          ("[darkorange]--agent-socket[/] [yellow]<PATH>[/]", "Override the agent Unix socket path"),
-          ("[darkorange]--install-service[/]", "Install systemd --user pfw-agent-relay.service"),
-          ("[darkorange]--ssh[/]", "Also expose the Windows SSH agent (with --start-agent or --install-service)"),
-          ("[darkorange]--undo[/]", "Undo WSL configuration (add --revoked-on-windows to delete identity)"),
-          ("[darkorange]-y, --yes[/]", "Confirm prompts automatically")
+          ($"[{COMMAND}]--dir[/] [{ARGUMENT}]<DIR>[/]", "Override the default relay directory"),
+          ($"[{COMMAND}]--broker-cert[/] [{ARGUMENT}]<PATH>[/]",
+            "Pin Windows broker.cer (--replace-broker to replace)"),
+          ($"[{COMMAND}]--activate-pinentry[/]", "Configure WSL gpg-agent.conf pinentry-program"),
+          ($"[{COMMAND}]--start-agent[/]", "Start the background S.gpg-agent.extra relay"),
+          ($"[{COMMAND}]--agent-socket[/] [{ARGUMENT}]<PATH>[/]", "Override the agent Unix socket path"),
+          ($"[{COMMAND}]--install-service[/]", "Install systemd --user pfw-agent-relay.service"),
+          ($"[{COMMAND}]--ssh[/]", "Also expose the Windows SSH agent (with --start-agent or --install-service)"),
+          ($"[{COMMAND}]--undo[/]", "Undo WSL configuration (add --revoked-on-windows to delete identity)"),
+          ($"[{COMMAND}]-y, --yes[/]", "Confirm prompts automatically")
         ]);
         return true;
       case "identity":
         console.MarkupLine(
-          "[bold #6D0561]Usage:[/] [darkorange]pfw-relay identity[/] [yellow]<SUBCOMMAND>[/] [yellow][[OPTIONS]][/]");
+          $"[{ACCENT}]Usage:[/] [{COMMAND}]pfw-relay identity[/] [{ARGUMENT}]<SUBCOMMAND>[/] [{ARGUMENT}][[OPTIONS]][/]");
         console.WriteLine();
         WriteList(console, "Subcommands:", [
-          ("[darkorange]init[/] [yellow][[<DIR>]][/]", "Create the Linux relay private key and client.cer"),
-          ("[darkorange]renew[/] [yellow][[<DIR>]][/]", "Renew client key and certificate, keeping the broker pin"),
-          ("[darkorange]trust-broker[/] [yellow]<CERT>[/] [darkorange]--replace[/]",
+          ($"[{COMMAND}]init[/] [{ARGUMENT}][[<DIR>]][/]", "Create the Linux relay private key and client.cer"),
+          ($"[{COMMAND}]renew[/] [{ARGUMENT}][[<DIR>]][/]", "Renew client key and certificate, keeping the broker pin"),
+          ($"[{COMMAND}]trust-broker[/] [{ARGUMENT}]<CERT>[/] [{COMMAND}]--replace[/]",
             "Pin or replace Windows broker.cer (--dir <DIR>)"),
-          ("[darkorange]remove[/] [yellow][[<DIR>]][/]", "Remove the local client identity and pinned broker")
+          ($"[{COMMAND}]remove[/] [{ARGUMENT}][[<DIR>]][/]", "Remove the local client identity and pinned broker")
         ]);
         return true;
       case "agent":
@@ -139,21 +141,21 @@ internal static class RelayCliConsole {
 
   private static void WriteAgentHelp(IAnsiConsole console) {
     console.MarkupLine(
-      "[bold #6D0561]Usage:[/] [darkorange]pfw-relay agent[/] [yellow]<SUBCOMMAND>[/] [yellow][[OPTIONS]][/]");
+      $"[{ACCENT}]Usage:[/] [{COMMAND}]pfw-relay agent[/] [{ARGUMENT}]<SUBCOMMAND>[/] [{ARGUMENT}][[OPTIONS]][/]");
     console.WriteLine();
     WriteList(console, "Subcommands:", [
-      ("[darkorange]run[/] [yellow][[<SOCKET>]][/]",
+      ($"[{COMMAND}]run[/] [{ARGUMENT}][[<SOCKET>]][/]",
         "Run the S.gpg-agent.extra Unix socket relay in the foreground"),
-      ("[darkorange]start[/] [yellow][[<SOCKET>]][/]", "Start the agent socket relay in the background"),
-      ("[darkorange]stop[/]", "Stop the background agent relay cleanly (SIGTERM)"),
-      ("[darkorange]status[/]", "Check if the background agent relay is running"),
-      ("[darkorange]service install[/] [yellow][[<SOCKET>]][/]",
+      ($"[{COMMAND}]start[/] [{ARGUMENT}][[<SOCKET>]][/]", "Start the agent socket relay in the background"),
+      ($"[{COMMAND}]stop[/]", "Stop the background agent relay cleanly (SIGTERM)"),
+      ($"[{COMMAND}]status[/]", "Check if the background agent relay is running"),
+      ($"[{COMMAND}]service install[/] [{ARGUMENT}][[<SOCKET>]][/]",
         "Install systemd --user unit pfw-agent-relay.service"),
-      ("[darkorange]service uninstall[/]", "Disable and remove pfw-agent-relay.service")
+      ($"[{COMMAND}]service uninstall[/]", "Disable and remove pfw-agent-relay.service")
     ]);
     WriteList(console, "Options:", [
-      ("[darkorange]--ssh[/]", "Also serve the Windows SSH agent on S.ssh-agent (run, start, service install)"),
-      ("[darkorange]--dir[/] [yellow]<DIR>[/]", "Override the default relay directory")
+      ($"[{COMMAND}]--ssh[/]", "Also serve the Windows SSH agent on S.ssh-agent (run, start, service install)"),
+      ($"[{COMMAND}]--dir[/] [{ARGUMENT}]<DIR>[/]", "Override the default relay directory")
     ]);
   }
 
@@ -173,8 +175,8 @@ internal static class RelayCliConsole {
     var (sha, date) = GetBuildMetadata();
     var displayVersion = FormatDisplayVersion(productVersion);
     console.MarkupLine(
-      $"[bold #6D0561]{Markup.Escape(PRODUCT_TITLE)}[/] [darkorange]{Markup.Escape(displayVersion)}[/] " +
-      $"[dim]([/][yellow]{Markup.Escape(sha)}[/] [dim]{Markup.Escape(date)}, {Markup.Escape(LICENSE_TEXT)})[/]");
+      $"[{ACCENT}]{Markup.Escape(PRODUCT_TITLE)}[/] [{COMMAND}]{Markup.Escape(displayVersion)}[/] " +
+      $"[dim]([/][{ARGUMENT}]{Markup.Escape(sha)}[/] [dim]{Markup.Escape(date)}, {Markup.Escape(LICENSE_TEXT)})[/]");
   }
 
   private static string FormatDisplayVersion(string productVersion)
@@ -199,7 +201,7 @@ internal static class RelayCliConsole {
   }
 
   private static void WriteList(IAnsiConsole console, string heading, (string Left, string Right)[] rows) {
-    console.MarkupLine($"[bold #6D0561]{Markup.Escape(heading)}[/]");
+    console.MarkupLine($"[{ACCENT}]{Markup.Escape(heading)}[/]");
     var grid = new Grid();
     grid.AddColumn(new GridColumn { Padding = new Padding(2, 0, 3, 0), NoWrap = true });
     grid.AddColumn(new GridColumn { Padding = new Padding(0, 0, 0, 0) });

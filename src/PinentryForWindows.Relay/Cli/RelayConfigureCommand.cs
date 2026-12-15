@@ -8,6 +8,7 @@ using PinentryForWindows.Errors;
 using PinentryForWindows.Relay.Relay;
 using PinentryForWindows.Relay.Security;
 using Spectre.Console;
+using static PinentryForWindows.Cli.CliTheme;
 
 namespace PinentryForWindows.Relay.Cli;
 
@@ -41,7 +42,8 @@ internal static class RelayConfigureCommand {
     else if (!File.Exists(Path.Combine(options.RelayDirectory, "broker.cer"))) {
       AnsiConsole.Write(new Panel(
         $"Pair this public certificate on Windows:\n  [bold]{Markup.Escape(identity.PublicCertificatePath)}[/]\n" +
-        "Then pin Windows broker.cer with:\n  [darkorange]pfw-relay identity trust-broker /mnt/c/path/to/broker.cer[/]") {
+        "Then pin Windows broker.cer with:\n" +
+        $"  [{COMMAND}]pfw-relay identity trust-broker /mnt/c/path/to/broker.cer[/]") {
         Header = new PanelHeader("[yellow]Next step: pair with Windows[/]"),
         Border = BoxBorder.Rounded
       });

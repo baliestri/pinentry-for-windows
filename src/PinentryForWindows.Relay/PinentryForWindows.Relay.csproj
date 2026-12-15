@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/Cli/*.cs" LinkBase="Cli" />
     <Compile Include="../Shared/Errors/*.cs" LinkBase="Errors" />
   </ItemGroup>
 

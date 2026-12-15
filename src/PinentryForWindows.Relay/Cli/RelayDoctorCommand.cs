@@ -11,6 +11,7 @@ using PinentryForWindows.Errors;
 using PinentryForWindows.Relay.Relay;
 using PinentryForWindows.Relay.Security;
 using Spectre.Console;
+using static PinentryForWindows.Cli.CliTheme;
 
 namespace PinentryForWindows.Relay.Cli;
 
@@ -32,7 +33,7 @@ internal static class RelayDoctorCommand {
     if (applied) {
       console.WriteLine();
       checks = await RunChecksWithStatusAsync(console, productVersion, relayDirectory, ct).ConfigureAwait(false);
-      console.MarkupLine("[bold #6D0561]AFTER FIXES[/]");
+      console.MarkupLine($"[{ACCENT}]AFTER FIXES[/]");
       console.WriteLine();
       RenderReport(console, checks);
     }
@@ -49,7 +50,7 @@ internal static class RelayDoctorCommand {
     List<DoctorCheck> checks = [];
     await console.Status()
       .Spinner(Spinner.Known.Dots)
-      .SpinnerStyle(Style.Parse("#6D0561"))
+      .SpinnerStyle(Style.Parse(ACCENT))
       .StartAsync("Checking environment...", async ctx =>
       {
         checks = await CollectChecksAsync(productVersion, relayDirectory, status => ctx.Status(status), ct)
@@ -353,10 +354,10 @@ internal static class RelayDoctorCommand {
 
   private static DoctorCheck[] PromptFixSelection(DoctorCheck[] fixable) {
     var prompt = new MultiSelectionPrompt<DoctorCheck>()
-      .Title("[bold #6D0561]Select fixes to apply:[/]")
+      .Title($"[{ACCENT}]Select fixes to apply:[/]")
       .NotRequired()
-      .InstructionsText("[dim](Press [#6D0561]<space>[/] to toggle, [green]<enter>[/] to confirm)[/]")
-      .HighlightStyle(Style.Parse("#6D0561"))
+      .InstructionsText($"[dim](Press [{ACCENT}]<space>[/] to toggle, [green]<enter>[/] to confirm)[/]")
+      .HighlightStyle(Style.Parse(ACCENT))
       .UseConverter(static item => $"{item.Name}: {item.FixDescription}");
 
     foreach (var item in fixable) {
@@ -371,7 +372,7 @@ internal static class RelayDoctorCommand {
     if (!RelayCliConsole.IsInteractive) {
       foreach (var check in selected) {
         await check.FixAsync!(ct).ConfigureAwait(false);
-        console.MarkupLine($"[green]✓ Fixed[/] [darkorange]{Markup.Escape(check.Name)}[/]");
+        console.MarkupLine($"[green]✓ Fixed[/] [{COMMAND}]{Markup.Escape(check.Name)}[/]");
       }
 
       return;
@@ -379,20 +380,20 @@ internal static class RelayDoctorCommand {
 
     await console.Status()
       .Spinner(Spinner.Known.Dots)
-      .SpinnerStyle(Style.Parse("#6D0561"))
+      .SpinnerStyle(Style.Parse(ACCENT))
       .StartAsync("Applying fixes...", async ctx =>
       {
         foreach (var check in selected) {
           ctx.Status($"Fixing {check.Name}...");
           await check.FixAsync!(ct).ConfigureAwait(false);
-          console.MarkupLine($"[green]✓ Fixed[/] [darkorange]{Markup.Escape(check.Name)}[/]");
+          console.MarkupLine($"[green]✓ Fixed[/] [{COMMAND}]{Markup.Escape(check.Name)}[/]");
         }
       }).ConfigureAwait(false);
   }
 
   private static void RenderReport(IAnsiConsole console, List<DoctorCheck> checks) {
     foreach (var group in checks.GroupBy(static c => c.Section, StringComparer.Ordinal)) {
-      console.MarkupLine($"[bold #6D0561]{Markup.Escape(group.Key)}[/]");
+      console.MarkupLine($"[{ACCENT}]{Markup.Escape(group.Key)}[/]");
       var grid = new Grid();
       grid.AddColumn(new GridColumn { Padding = new Padding(2, 0, 1, 0), NoWrap = true });
       grid.AddColumn(new GridColumn { Padding = new Padding(0, 0, 2, 0), NoWrap = true });
@@ -411,7 +412,7 @@ internal static class RelayDoctorCommand {
         var codeTag = check.Code is { } code ? $" [dim]{PfwErrorReporter.CodeText(code)}[/]" : string.Empty;
         grid.AddRow(
           new Markup(symbol),
-          new Markup($"[darkorange]{Markup.Escape(check.Name)}[/]"),
+          new Markup($"[{COMMAND}]{Markup.Escape(check.Name)}[/]"),
           new Markup($"[{detailStyle}]{Markup.Escape(check.Details)}[/]{codeTag}{fixTag}"));
       }
 
