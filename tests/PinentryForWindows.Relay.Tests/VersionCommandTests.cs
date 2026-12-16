@@ -93,7 +93,9 @@ public sealed class VersionCommandTests {
       RedirectStandardOutput = true,
       RedirectStandardError = true,
       Environment = {
-        ["GITHUB_ACTIONS"] = "true"
+        ["GITHUB_ACTIONS"] = "true",
+        // A relay started here must never read, or link, the GnuPG home of whoever runs the tests.
+        ["GNUPGHOME"] = Path.Combine(Path.GetTempPath(), "pfw-no-gnupg")
       }
     };
     foreach (var arg in args) start.ArgumentList.Add(arg);

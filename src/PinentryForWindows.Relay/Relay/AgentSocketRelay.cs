@@ -23,7 +23,8 @@ internal static class AgentSocketRelay {
   ///   of them cannot be opened, neither is left behind.
   /// </summary>
   public static async Task RunAsync(RelayIdentity identity, string socketPath, string? sshSocketPath,
-    CancellationToken ct, Func<SslApplicationProtocol, CancellationToken, Task<Stream>>? connectBrokerAsync = null) {
+    CancellationToken ct, Func<SslApplicationProtocol, CancellationToken, Task<Stream>>? connectBrokerAsync = null,
+    Func<CancellationToken, Task>? onListening = null) {
     if (!OperatingSystem.IsLinux()) {
       throw new PfwException(PfwErrorCode.UnsupportedPlatform);
     }
@@ -50,6 +51,10 @@ internal static class AgentSocketRelay {
         sockets.Add(await OpenAsync(path, protocol, connect, ct).ConfigureAwait(false));
         VerboseLog.Write(VerboseEvent.AgentSocketListening);
         await Console.Error.WriteLineAsync($"Relay agent socket listening at {path}.").ConfigureAwait(false);
+      }
+
+      if (onListening is not null) {
+        await onListening(ct).ConfigureAwait(false);
       }
 
       await RunWithSignalsAsync(sockets, shutdown).ConfigureAwait(false);
