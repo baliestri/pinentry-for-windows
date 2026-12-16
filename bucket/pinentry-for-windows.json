@@ -1,16 +1,16 @@
 {
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Native Windows Security GnuPG pinentry with optional Windows Hello PRF cache and WSL2 bridge",
   "homepage": "https://github.com/baliestri/pinentry-for-windows",
   "license": "Zlib",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/baliestri/pinentry-for-windows/releases/download/v2.3.0/pfw-windows-x86_64.exe#/pfw.exe",
-      "hash": "a987da6395c9a7b9b28ef5648cf30fc97a52c0d0ef90f41b2d628dbd99923869"
+      "url": "https://github.com/baliestri/pinentry-for-windows/releases/download/v2.3.1/pfw-windows-x86_64.exe#/pfw.exe",
+      "hash": "e88e5b36f4c4306fdc949dedbe0309f7d4bf848d989cd1704135192d03b7f699"
     },
     "arm64": {
-      "url": "https://github.com/baliestri/pinentry-for-windows/releases/download/v2.3.0/pfw-windows-aarch64.exe#/pfw.exe",
-      "hash": "077920e394c39997ceedee3cf0265d06247e270ee6dc0a926efa37b34fa2b163"
+      "url": "https://github.com/baliestri/pinentry-for-windows/releases/download/v2.3.1/pfw-windows-aarch64.exe#/pfw.exe",
+      "hash": "eaa53b4aae2e63ec0cd1f9c76d36b0964c9eb877c5b515d56573fd11d879d9e0"
     }
   },
   "bin": "pfw.exe",
