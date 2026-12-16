@@ -201,6 +201,15 @@ internal static partial class AgentServiceManager {
                         throw new PfwException(PfwErrorCode.FileAccessFailed,
                           "the systemd user unit directory could not be determined");
     Directory.CreateDirectory(unitDirectory);
+    // One unit serves both sockets, so installing again must not silently drop the SSH one.
+    if (!ssh &&
+        TryReadSystemdUnit() is { } installed &&
+        UnitServesSsh(installed)) {
+      ssh = true;
+      Console.WriteLine("Keeping the SSH agent socket that the service already serves.");
+      Console.WriteLine("To drop it, run pfw-relay agent service uninstall, then install again.");
+    }
+
     await File.WriteAllTextAsync(unitPath, FormatSystemdUnit(executable, fullSocketPath, fullRelayDir, ssh),
       Encoding.UTF8, ct).ConfigureAwait(false);
 
@@ -219,6 +228,7 @@ internal static partial class AgentServiceManager {
         await TryRunSystemctlAsync(ct, "--user", "enable", SERVICE_NAME).ConfigureAwait(false) &&
         await TryRunSystemctlAsync(ct, "--user", "restart", SERVICE_NAME).ConfigureAwait(false)) {
       Console.WriteLine($"Installed and started systemd user service: {unitPath}");
+      Console.WriteLine($"Check it with: systemctl --user status {SERVICE_NAME}");
     }
     else {
       Console.WriteLine($"Wrote systemd user service: {unitPath}");
@@ -321,6 +331,10 @@ internal static partial class AgentServiceManager {
 
   internal static bool UnitStarts(string unit, string executablePath)
     => unit.Contains($"ExecStart={QuoteSystemdArg(executablePath)} ", StringComparison.Ordinal);
+
+  internal static bool UnitServesSsh(string unit)
+    => unit.Split('\n').Any(static line => line.StartsWith("ExecStart=", StringComparison.Ordinal) &&
+                                           line.TrimEnd().EndsWith(" --ssh", StringComparison.Ordinal));
 
   internal static bool HasStalePidFile(string relayDirectory) {
     var fullDir = Path.GetFullPath(relayDirectory);

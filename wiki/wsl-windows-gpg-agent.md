@@ -91,6 +91,10 @@ pfw-relay agent service install
 # pfw-relay agent service uninstall
 ```
 
+There is one user service, `pfw-agent-relay.service`, for both the GPG and the SSH socket. Installing it again keeps
+`--ssh` if it was already there; uninstall it first to drop the SSH socket. Because it is a user service, check it with
+`systemctl --user status pfw-agent-relay`, without `sudo`.
+
 Pass an explicit `<socket-path>` and/or `--dir <relay-directory>` to override the defaults, or run
 `pfw-relay agent run` to stay in the foreground. The relay creates the parent directory with `0700` and the Unix
 socket with `0600`, refuses to overwrite an active listener, and removes the socket file on clean exit.

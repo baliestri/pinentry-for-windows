@@ -111,6 +111,9 @@ public sealed class AgentServiceManagerTests {
     var unit = AgentServiceManager.FormatSystemdUnit("/home/user/.local/bin/pfw-relay",
       "/run/user/1000/pfw/S.gpg-agent", "/home/user/.config/PinentryForWindows/relay", false);
     Assert.DoesNotContain("--ssh", unit, StringComparison.Ordinal);
+    Assert.False(AgentServiceManager.UnitServesSsh(unit));
+    Assert.True(AgentServiceManager.UnitServesSsh(AgentServiceManager.FormatSystemdUnit("/usr/bin/pfw-relay",
+      "/run/user/1000/pfw/S.gpg-agent", "/home/user/.config/PinentryForWindows/relay", true)));
     Assert.Contains("/relay\" --ssh\n", AgentServiceManager.FormatSystemdUnit("/home/user/.local/bin/pfw-relay",
         "/run/user/1000/pfw/S.gpg-agent", "/home/user/.config/PinentryForWindows/relay", true),
       StringComparison.Ordinal);
