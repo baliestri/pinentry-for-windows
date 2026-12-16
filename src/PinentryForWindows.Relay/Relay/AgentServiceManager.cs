@@ -34,6 +34,25 @@ internal static partial class AgentServiceManager {
   public static string SshSocketPathFor(string socketPath)
     => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(socketPath)) ?? "/", "S.ssh-agent");
 
+  /// <summary>
+  ///   Runs the relay in the foreground. It records itself, so that <c>status</c> and <c>stop</c> also find a relay
+  ///   that systemd or a terminal started.
+  /// </summary>
+  public static async Task RunAsync(RelayIdentity identity, string relayDirectory, string socketPath, bool ssh,
+    CancellationToken ct) {
+    var fullRelayDir = Path.GetFullPath(relayDirectory);
+    var fullSocketPath = Path.GetFullPath(socketPath);
+    var sshSocketPath = ssh ? SshSocketPathFor(fullSocketPath) : null;
+    try {
+      await AgentSocketRelay.RunAsync(identity, fullSocketPath, sshSocketPath, ct, onListening: async token =>
+      {
+        WritePidRecord(fullRelayDir, new AgentPidRecord(Environment.ProcessId, fullSocketPath, sshSocketPath));
+        await GnuPgForwarding.LinkIfForwardingAsync(fullSocketPath, token).ConfigureAwait(false);
+      }).ConfigureAwait(false);
+    }
+    finally { DeleteOwnPidFile(fullRelayDir); }
+  }
+
   public static async Task<int> StartAsync(RelayIdentity identity, string relayDirectory, string socketPath, bool ssh,
     CancellationToken ct) {
     var fullRelayDir = Path.GetFullPath(relayDirectory);
@@ -52,8 +71,14 @@ internal static partial class AgentServiceManager {
       return 1;
     }
 
-    var record = await LaunchAsync(fullRelayDir, fullSocketPath, ssh ? SshSocketPathFor(fullSocketPath) : null, ct)
-      .ConfigureAwait(false);
+    var sshSocketPath = ssh ? SshSocketPathFor(fullSocketPath) : null;
+    // Without this check, the readiness probe would reach the other listener and report success.
+    if (GnuPgForwarding.IsListening(fullSocketPath) ||
+        sshSocketPath is not null && GnuPgForwarding.IsListening(sshSocketPath)) {
+      throw new PfwException(PfwErrorCode.SocketInUse);
+    }
+
+    var record = await LaunchAsync(fullRelayDir, fullSocketPath, sshSocketPath, ct).ConfigureAwait(false);
     Console.WriteLine($"Agent relay started ({record.Describe()}).");
     WriteSshHint(record.SshSocketPath);
     if (!identity.IsBrokerPinned) {
@@ -96,12 +121,10 @@ internal static partial class AgentServiceManager {
 
     using var process = Process.Start(start) ?? throw new PfwException(PfwErrorCode.AgentRelayStartFailed);
     var record = new AgentPidRecord(process.Id, fullSocketPath, sshSocketPath);
-    WritePidRecord(fullRelayDir, record);
 
     // The SSH socket is opened last, so it is the one that tells when the relay is ready.
     var ready = await WaitForSocketReadyAsync(process, sshSocketPath ?? fullSocketPath, ct).ConfigureAwait(false);
     if (!ready) {
-      DeletePidFile(fullRelayDir);
       if (detachErrors &&
           process.HasExited) {
         await Console.Error.WriteAsync(await process.StandardError.ReadToEndAsync(ct).ConfigureAwait(false))
@@ -114,6 +137,7 @@ internal static partial class AgentServiceManager {
         : "the background process did not open its socket within 3 seconds");
     }
 
+    WritePidRecord(fullRelayDir, record);
     return record;
   }
 
@@ -180,8 +204,17 @@ internal static partial class AgentServiceManager {
     await File.WriteAllTextAsync(unitPath, FormatSystemdUnit(executable, fullSocketPath, fullRelayDir, ssh),
       Encoding.UTF8, ct).ConfigureAwait(false);
 
+    var hasSystemd = Directory.Exists("/run/systemd/system");
+    if (hasSystemd) {
+      // A relay started by hand would keep the socket and make the service fail over and over.
+      _ = await TryRunSystemctlAsync(ct, "--user", "stop", SERVICE_NAME).ConfigureAwait(false);
+      if (TryGetRunning(fullRelayDir, out var _)) {
+        _ = await StopAsync(fullRelayDir, ct).ConfigureAwait(false);
+      }
+    }
+
     // An installed service may still run with the previous options, and 'enable --now' leaves a running one alone.
-    if (Directory.Exists("/run/systemd/system") &&
+    if (hasSystemd &&
         await TryRunSystemctlAsync(ct, "--user", "daemon-reload").ConfigureAwait(false) &&
         await TryRunSystemctlAsync(ct, "--user", "enable", SERVICE_NAME).ConfigureAwait(false) &&
         await TryRunSystemctlAsync(ct, "--user", "restart", SERVICE_NAME).ConfigureAwait(false)) {
@@ -371,6 +404,13 @@ internal static partial class AgentServiceManager {
     var pidPath = PidPath(relayDirectory);
     File.WriteAllText(pidPath, SerializePidRecord(record), Encoding.UTF8);
     File.SetUnixFileMode(pidPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+  }
+
+  private static void DeleteOwnPidFile(string relayDirectory) {
+    if (TryGetRunning(relayDirectory, out var running) &&
+        running.Pid == Environment.ProcessId) {
+      DeletePidFile(relayDirectory);
+    }
   }
 
   internal static void DeletePidFile(string relayDirectory) {

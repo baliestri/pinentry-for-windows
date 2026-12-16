@@ -1,6 +1,7 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Text;
 using PinentryForWindows.Relay.Cli;
@@ -34,6 +35,56 @@ public sealed class AgentServiceManagerTests {
     }
 
     RunStaleStatusAssertions();
+  }
+
+  [Fact]
+  public async Task Gpg_is_linked_to_the_relay_only_in_forwarding_mode_and_never_over_a_live_agent() {
+    if (!OperatingSystem.IsLinux()) {
+      return;
+    }
+
+    await RunForwardingAssertionsAsync(TestContext.Current.CancellationToken);
+  }
+
+  [SupportedOSPlatform("linux")]
+  private static async Task RunForwardingAssertionsAsync(CancellationToken ct) {
+    var directory = Path.Combine(Path.GetTempPath(), "pfw-gpg-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(directory);
+    try {
+      var relaySocket = Path.Combine(directory, "relay.sock");
+      var agentSocket = Path.Combine(directory, "S.gpg-agent");
+      var agentConfig = Path.Combine(directory, "gpg-agent.conf");
+      await File.WriteAllTextAsync(agentConfig, "no-autostart\ndefault-cache-ttl 60\n", ct).ConfigureAwait(false);
+
+      var misplaced = RelayDoctorCommand.ForwardingCheck(directory, agentSocket, relaySocket);
+      Assert.Equal(RelayDoctorCommand.DoctorSeverity.Fail, misplaced.Severity);
+      await misplaced.FixAsync!(ct).ConfigureAwait(false);
+      Assert.True(GnuPgForwarding.IsForwardingMode(directory));
+      Assert.False(GnuPgForwarding.HasMisplacedNoAutostart(directory));
+      Assert.Contains("default-cache-ttl 60", await File.ReadAllTextAsync(agentConfig, ct).ConfigureAwait(false), StringComparison.Ordinal);
+
+      var unlinked = RelayDoctorCommand.ForwardingCheck(directory, agentSocket, relaySocket);
+      Assert.Equal(RelayDoctorCommand.DoctorSeverity.Warn, unlinked.Severity);
+      await unlinked.FixAsync!(ct).ConfigureAwait(false);
+      Assert.Equal(GnuPgForwarding.LinkState.Linked, GnuPgForwarding.Inspect(agentSocket, relaySocket));
+
+      var otherRelay = Path.Combine(directory, "other.sock");
+      Assert.Equal(GnuPgForwarding.LinkState.PointsElsewhere, GnuPgForwarding.Inspect(agentSocket, otherRelay));
+      using (var serving = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)) {
+        serving.Bind(new UnixDomainSocketEndPoint(relaySocket));
+        serving.Listen(1);
+        Assert.False(GnuPgForwarding.TryLink(agentSocket, otherRelay));
+        Assert.Equal(GnuPgForwarding.LinkState.Linked, GnuPgForwarding.Inspect(agentSocket, relaySocket));
+      }
+
+      File.Delete(agentSocket);
+      using var localAgent = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+      localAgent.Bind(new UnixDomainSocketEndPoint(agentSocket));
+      localAgent.Listen(1);
+      Assert.False(GnuPgForwarding.TryLink(agentSocket, relaySocket));
+      Assert.Equal(GnuPgForwarding.LinkState.Occupied, GnuPgForwarding.Inspect(agentSocket, relaySocket));
+    }
+    finally { Directory.Delete(directory, true); }
   }
 
   [SupportedOSPlatform("linux")]

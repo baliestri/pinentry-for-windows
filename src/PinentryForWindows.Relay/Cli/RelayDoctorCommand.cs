@@ -74,6 +74,8 @@ internal static class RelayDoctorCommand {
     await AddGnuPgCheckAsync(checks, fullDir, ct).ConfigureAwait(false);
     reportStatus?.Invoke("Checking agent relay daemon...");
     AddAgentRelayChecks(checks, fullDir);
+    reportStatus?.Invoke("Checking the path from gpg to the relay...");
+    await AddForwardingCheckAsync(checks, fullDir, ct).ConfigureAwait(false);
     return checks;
   }
 
@@ -222,6 +224,53 @@ internal static class RelayDoctorCommand {
     checks.Add(SshCheck(sshSocket, File.Exists(sshSocket), Environment.GetEnvironmentVariable("SSH_AUTH_SOCK")));
   }
 
+  private static async Task AddForwardingCheckAsync(List<DoctorCheck> checks, string relayDir, CancellationToken ct) {
+    var homeDir = await TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
+    var agentSocket = await GnuPgForwarding.TryResolveDirectoryAsync("agent-socket", ct).ConfigureAwait(false);
+    if (homeDir is null ||
+        agentSocket is null) {
+      return;
+    }
+
+    var relaySocket = AgentServiceManager.TryGetRunning(relayDir, out var running) ? running.SocketPath : null;
+    checks.Add(ForwardingCheck(homeDir, agentSocket, relaySocket));
+  }
+
+  internal static DoctorCheck ForwardingCheck(string homeDir, string agentSocket, string? relaySocket) {
+    const string SECTION = "WSL GNUPG";
+    const string NAME = "gpg to relay";
+    if (GnuPgForwarding.HasMisplacedNoAutostart(homeDir)) {
+      return new DoctorCheck(SECTION, NAME, DoctorSeverity.Fail,
+        "gpg-agent.conf has no-autostart, so gpg-agent cannot start; it belongs in gpg.conf",
+        "Move no-autostart from gpg-agent.conf to gpg.conf",
+        token => GnuPgForwarding.MoveNoAutostartAsync(homeDir, token));
+    }
+
+    if (!GnuPgForwarding.IsForwardingMode(homeDir)) {
+      return new DoctorCheck(SECTION, NAME, DoctorSeverity.Info,
+        "gpg uses its own agent (to use the Windows keys, add no-autostart to gpg.conf)");
+    }
+
+    if (relaySocket is null) {
+      return new DoctorCheck(SECTION, NAME, DoctorSeverity.Warn,
+        "gpg.conf has no-autostart, but the relay is not running; run: pfw-relay agent start");
+    }
+
+    return GnuPgForwarding.Inspect(agentSocket, relaySocket) switch {
+      GnuPgForwarding.LinkState.Linked => new DoctorCheck(SECTION, NAME, DoctorSeverity.Ok,
+        $"{agentSocket} reaches the relay"),
+      GnuPgForwarding.LinkState.Occupied => new DoctorCheck(SECTION, NAME, DoctorSeverity.Warn,
+        "another agent serves the gpg socket; stop that agent or relay, then run this again"),
+      var _ => new DoctorCheck(SECTION, NAME, DoctorSeverity.Warn, $"{agentSocket} does not lead to the relay",
+        "Link the gpg-agent socket to the relay",
+        _ =>
+        {
+          GnuPgForwarding.TryLink(agentSocket, relaySocket);
+          return Task.CompletedTask;
+        })
+    };
+  }
+
   internal static DoctorCheck ServiceCheck(string? unit, string? executable) {
     if (unit is null) {
       return new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Info, "not installed (optional)");
@@ -246,30 +295,8 @@ internal static class RelayDoctorCommand {
         $"served, but SSH_AUTH_SOCK does not point to it; run: export SSH_AUTH_SOCK=\"{socketPath}\"");
   }
 
-  internal static async Task<string?> TryResolveGpgHomeAsync(CancellationToken ct) {
-    var start = new ProcessStartInfo("gpgconf") {
-      UseShellExecute = false,
-      RedirectStandardOutput = true,
-      RedirectStandardError = true
-    };
-    start.ArgumentList.Add("--list-dirs");
-    start.ArgumentList.Add("homedir");
-    try {
-      using var process = Process.Start(start);
-      if (process is null) {
-        return null;
-      }
-
-      using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-      deadline.CancelAfter(TimeSpan.FromSeconds(5));
-      var stdout = await process.StandardOutput.ReadToEndAsync(deadline.Token).ConfigureAwait(false);
-      await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
-      return process.ExitCode == 0 && !string.IsNullOrWhiteSpace(stdout) ? stdout.Trim() : null;
-    }
-    catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested) {
-      return null;
-    }
-  }
+  internal static Task<string?> TryResolveGpgHomeAsync(CancellationToken ct)
+    => GnuPgForwarding.TryResolveDirectoryAsync("homedir", ct);
 
   internal static async Task ConfigureLinuxPinentryAsync(string homeDir, string executablePath, CancellationToken ct) {
     Directory.CreateDirectory(homeDir);

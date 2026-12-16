@@ -159,8 +159,7 @@ static async Task<int> RunAgentAsync(string[] tail, CancellationToken ct) {
     case ["run", var _]:
     {
       var socket = positional.Length == 2 ? positional[1] : AgentServiceManager.DefaultSocketPath();
-      await AgentSocketRelay.RunAsync(new RelayIdentity(relayDir), socket,
-        ssh ? AgentServiceManager.SshSocketPathFor(socket) : null, ct).ConfigureAwait(false);
+      await AgentServiceManager.RunAsync(new RelayIdentity(relayDir), relayDir, socket, ssh, ct).ConfigureAwait(false);
       return 0;
     }
     case ["start"]:
