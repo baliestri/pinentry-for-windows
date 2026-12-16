@@ -3,7 +3,7 @@
   buildDotnetModule,
   dotnetCorePackages,
   src ? ../.,
-  version ? "2.2.0",
+  version ? "2.3.1",
   commitSha ? "0000000",
   commitDate ? "unknown",
 }:
