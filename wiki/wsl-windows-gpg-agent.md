@@ -95,6 +95,24 @@ Pass an explicit `<socket-path>` and/or `--dir <relay-directory>` to override th
 `pfw-relay agent run` to stay in the foreground. The relay creates the parent directory with `0700` and the Unix
 socket with `0600`, refuses to overwrite an active listener, and removes the socket file on clean exit.
 
+### Point `gpg` at the relay
+
+`gpg` looks for its agent on its own socket, not on the relay socket. To use the Windows keys with your normal GnuPG
+home, tell `gpg` not to start an agent, then restart the relay:
+
+```bash
+echo 'no-autostart' >> "$(gpgconf --list-dirs homedir)/gpg.conf"
+gpgconf --kill gpg-agent
+pfw-relay agent stop
+pfw-relay agent service install   # or: pfw-relay agent start
+```
+
+While `gpg.conf` has `no-autostart`, the relay links the `gpg-agent` socket to its own each time it starts, so the link
+comes back after WSL restarts. It never replaces the socket of a running agent. `pfw-relay doctor` checks this path.
+
+Put `no-autostart` in `gpg.conf` only: `gpg-agent` does not know this option and fails to start when `gpg-agent.conf`
+has it. Without `no-autostart`, `gpg` keeps using its own agent and your local keys.
+
 If `gpg` cannot reach the agent, run `pfw-relay agent run` to see the error. The usual ones are
 [PFW201](errors.md#pfw201) (the broker certificate is not pinned in this distribution) and
 [PFW304](errors.md#pfw304) (the broker refused the connection, often for [PFW405](errors.md#pfw405), a missing
@@ -106,9 +124,9 @@ To test directly in WSL2 (using a separate GnuPG home with **public keys only**)
 export GNUPGHOME="$HOME/.gnupg-windows-bridge-test"
 mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
 gpg --import /path/to/your-public-key.asc
-printf 'use-agent\n' > "$GNUPGHOME/gpg.conf"
-printf 'no-autostart\n' > "$GNUPGHOME/gpg-agent.conf"
-ln -sf "${XDG_RUNTIME_DIR:-/tmp}/pfw/S.gpg-agent" "$(gpgconf --list-dirs agent-socket)"
+printf 'no-autostart\n' > "$GNUPGHOME/gpg.conf"
+gpgconf --create-socketdir
+ln -sfn "${XDG_RUNTIME_DIR:-/tmp}/pfw/S.gpg-agent" "$(gpgconf --list-dirs agent-socket)"
 
 # Triggers Windows gpg-agent -> scdaemon -> YubiKey (PIN via Windows pfw.exe + touch)
 echo "test" | gpg --clearsign
@@ -129,7 +147,7 @@ Example `.devcontainer/devcontainer.json` snippet:
   "mounts": [
     "source=${localEnv:XDG_RUNTIME_DIR}/pfw/S.gpg-agent,target=/tmp/pfw-gpg-agent/S.gpg-agent,type=bind"
   ],
-  "postStartCommand": "mkdir -p ~/.gnupg && chmod 700 ~/.gnupg && grep -qxF 'no-autostart' ~/.gnupg/gpg-agent.conf 2>/dev/null || echo 'no-autostart' >> ~/.gnupg/gpg-agent.conf && ln -sf /tmp/pfw-gpg-agent/S.gpg-agent \"$(gpgconf --list-dirs agent-socket)\""
+  "postStartCommand": "mkdir -p ~/.gnupg && chmod 700 ~/.gnupg && grep -qxF 'no-autostart' ~/.gnupg/gpg.conf 2>/dev/null || echo 'no-autostart' >> ~/.gnupg/gpg.conf && gpgconf --create-socketdir && ln -sfn /tmp/pfw-gpg-agent/S.gpg-agent \"$(gpgconf --list-dirs agent-socket)\""
 }
 ```
 
