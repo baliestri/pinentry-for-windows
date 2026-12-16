@@ -1,5 +1,21 @@
 # Pinentry For Windows Changelog
 
+## [2.3.1](https://github.com/baliestri/pinentry-for-windows/compare/v2.3.0..v2.3.1) - 2026-12-16
+
+### 🐛 Bug Fixes
+
+- *(relay)* Keep the SSH socket when reinstalling the service - ([15ffe04](https://github.com/baliestri/pinentry-for-windows/commit/15ffe0443f8133fbe4420ea843536d140b76f97d))
+- *(relay)* Connect gpg to the relay and track every instance - ([b1bbde6](https://github.com/baliestri/pinentry-for-windows/commit/b1bbde6b9c1ad37bf484ad21ad9e69a03d0bd92d))
+
+### 📚 Documentation
+
+- *(wiki)* Put no-autostart in gpg.conf, not gpg-agent.conf - ([c4978c1](https://github.com/baliestri/pinentry-for-windows/commit/c4978c1bf959a37de2161348c3e9e81d323aee75))
+
+### ⚙️ Miscellaneous Tasks
+
+- *(git)* Normalize line endings to LF - ([54c685f](https://github.com/baliestri/pinentry-for-windows/commit/54c685fc11b4ead8cbccc509cd75eaabf466c67d))
+- *(scoop)* Update manifest for v2.3.0 - ([046a661](https://github.com/baliestri/pinentry-for-windows/commit/046a661a16f4f58b7781d324123d627e87447128))
+
 ## [2.3.0](https://github.com/baliestri/pinentry-for-windows/compare/v2.2.1..v2.3.0) - 2026-12-15
 
 ### ⛰️  Features
