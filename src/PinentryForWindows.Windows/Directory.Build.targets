@@ -28,7 +28,8 @@
       <FormattedVersion Condition="'$(FormattedVersion)' == ''">$(BuildVersion) Commits: $(AdditionalCommits) SHA: $(CommitSHA)</FormattedVersion>
 
       <Version>$(FileVersion)</Version>
-      <InformationalVersion>$(FormattedVersion)</InformationalVersion>
+      <!-- The header line and GETINFO version show the informational version, so it carries only the version. -->
+      <InformationalVersion>$(BuildVersion)</InformationalVersion>
       <ProductVersion>$(FormattedVersion)</ProductVersion>
       <PackageVersion>$(BuildVersion)</PackageVersion>
       <NuGetVersion>$(BuildVersion)</NuGetVersion>

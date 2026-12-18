@@ -6,7 +6,7 @@ using System.Security.Principal;
 using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Tests.Shared;
 using PinentryForWindows.Windows.Broker;
-using PinentryForWindows.Windows.Cli;
+using PinentryForWindows.Windows.Commands;
 
 namespace PinentryForWindows.Windows.Tests.Broker;
 

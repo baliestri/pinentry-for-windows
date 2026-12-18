@@ -7,8 +7,8 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Errors;
 using PinentryForWindows.Linux.Diagnostics;
 using PinentryForWindows.Linux.Security;
 
@@ -219,7 +219,7 @@ internal static class AgentSocketRelay {
         await RunSessionAsync(client, session, socket.Protocol == RelayTls.SshAgentProtocol, ct).ConfigureAwait(false);
       }
       catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-      catch (Exception error) { PfwErrorReporter.Report(error, false); }
+      catch (Exception error) { ErrorReporter.Report(error, false); }
     }
   }
 

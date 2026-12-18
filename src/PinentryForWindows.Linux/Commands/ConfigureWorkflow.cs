@@ -4,22 +4,22 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Errors;
 using PinentryForWindows.Linux.Relay;
 using PinentryForWindows.Linux.Security;
 using Spectre.Console;
-using static PinentryForWindows.Cli.CliTheme;
+using static PinentryForWindows.Cli.Terminal.CliTheme;
 
-namespace PinentryForWindows.Linux.Cli;
+namespace PinentryForWindows.Linux.Commands;
 
 [SupportedOSPlatform("linux")]
-internal static class RelayConfigureCommand {
+internal static class ConfigureWorkflow {
   private readonly static UTF8Encoding Utf8NoBom = new(false);
 
   public static async Task<int> RunAsync(string[] args, string defaultRelayDir, CancellationToken ct) {
     if (!TryParseOptions(args, defaultRelayDir, out var options)) {
-      PfwErrorReporter.Report(ErrorCode.InvalidOption, fix: "pfw-relay configure --help");
+      ErrorReporter.Report(ErrorCode.InvalidOption, fix: "pfw configure --help");
       return 2;
     }
 
@@ -44,7 +44,7 @@ internal static class RelayConfigureCommand {
       AnsiConsole.Write(new Panel(
         $"Pair this public certificate on Windows:\n  [bold]{Markup.Escape(identity.PublicCertificatePath)}[/]\n" +
         "Then pin Windows broker.cer with:\n" +
-        $"  [{COMMAND}]pfw-relay identity trust-broker /mnt/c/path/to/broker.cer[/]") {
+        $"  [{COMMAND}]pfw identity trust-broker /mnt/c/path/to/broker.cer[/]") {
         Header = new PanelHeader("[yellow]Next step: pair with Windows[/]"),
         Border = BoxBorder.Rounded
       });
@@ -52,13 +52,13 @@ internal static class RelayConfigureCommand {
 
     var activatePinentry = options.ActivatePinentry ||
                            File.Exists(Path.Combine(options.RelayDirectory, "broker.cer")) &&
-                           RelayCliConsole.IsInteractive &&
-                           RelayCliConsole.Confirm("Configure WSL gpg-agent.conf to use pfw-relay as pinentry-program?",
+                           CliOutput.IsInteractive &&
+                           CliOutput.Confirm("Configure WSL gpg-agent.conf to use pfw as pinentry-program?",
                              true, options.AssumeYes);
     if (activatePinentry) {
-      var homeDir = await RelayDoctorCommand.TryResolveGpgHomeAsync(ct).ConfigureAwait(false) ??
+      var homeDir = await RelayDiagnostics.TryResolveGpgHomeAsync(ct).ConfigureAwait(false) ??
                     throw new CodedException(ErrorCode.GpgConfNotFound);
-      await RelayDoctorCommand.ConfigureLinuxPinentryAsync(homeDir, RelayExecutable.Path, ct).ConfigureAwait(false);
+      await RelayDiagnostics.ConfigureLinuxPinentryAsync(homeDir, RelayExecutable.Path, ct).ConfigureAwait(false);
       AnsiConsole.MarkupLine("[green]Configured WSL gpg-agent.conf.[/]");
     }
 
@@ -77,7 +77,7 @@ internal static class RelayConfigureCommand {
   }
 
   private static async Task<int> RunUndoAsync(ConfigureOptions options, CancellationToken ct) {
-    var homeDir = await RelayDoctorCommand.TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
+    var homeDir = await RelayDiagnostics.TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
     // Earlier releases recorded the process path even when the relay is started through a wrapper.
     string[] executables = [
       .. new[] { RelayExecutable.TryGetPath(), Environment.ProcessPath }.OfType<string>()
@@ -94,8 +94,8 @@ internal static class RelayConfigureCommand {
           File.Copy(configPath, $"{configPath}.pfw-backup.{timestamp}", true);
           await File.WriteAllLinesAsync(configPath, updated, Utf8NoBom, ct).ConfigureAwait(false);
           File.SetUnixFileMode(configPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-          await RelayDoctorCommand.KillLinuxGpgAgentAsync(ct).ConfigureAwait(false);
-          AnsiConsole.MarkupLine("[green]Removed pfw-relay from WSL gpg-agent.conf.[/]");
+          await RelayDiagnostics.KillLinuxGpgAgentAsync(ct).ConfigureAwait(false);
+          AnsiConsole.MarkupLine("[green]Removed pfw from WSL gpg-agent.conf.[/]");
         }
       }
     }

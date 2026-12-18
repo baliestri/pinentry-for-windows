@@ -4,8 +4,8 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Linux.Security;
 
@@ -49,7 +49,7 @@ internal sealed class RelayIdentity(string directory) {
     EnsureExists();
     var now = DateTime.UtcNow;
     if (File.Exists(PublicCertificatePath)) {
-      using var client = PfwCertificateFile.Load(PublicCertificatePath);
+      using var client = CertificateFile.Load(PublicCertificatePath);
       if (client.NotAfter.ToUniversalTime() <= now) {
         throw new CodedException(ErrorCode.RelayCertificateExpired);
       }
@@ -59,7 +59,7 @@ internal sealed class RelayIdentity(string directory) {
       return;
     }
 
-    using var broker = PfwCertificateFile.Load(BrokerPath);
+    using var broker = CertificateFile.Load(BrokerPath);
     if (broker.NotAfter.ToUniversalTime() <= now) {
       throw new CodedException(ErrorCode.PinnedBrokerExpired);
     }
@@ -127,13 +127,13 @@ internal sealed class RelayIdentity(string directory) {
     }
     catch (CryptographicException error) {
       throw new CodedException(ErrorCode.CertificateUnreadable,
-        $"{PrivateKeyPath} is damaged; replace it with: pfw-relay identity renew", error);
+        $"{PrivateKeyPath} is damaged; replace it with: pfw identity renew", error);
     }
     finally { CryptographicOperations.ZeroMemory(pkcs12); }
   }
 
   public void TrustBroker(string certificatePath, bool replace = false) {
-    using var certificate = PfwCertificateFile.Load(certificatePath);
+    using var certificate = CertificateFile.Load(certificatePath);
     if (certificate.NotBefore.ToUniversalTime() > DateTime.UtcNow ||
         certificate.NotAfter.ToUniversalTime() <= DateTime.UtcNow) {
       throw new CodedException(ErrorCode.CertificateNotValid);

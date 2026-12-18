@@ -2,11 +2,12 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Text;
+using PinentryForWindows.Cli.Commands;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Core.Protocol;
-using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Cache;
-using PinentryForWindows.Windows.Cli;
+using PinentryForWindows.Windows.Commands;
 using PinentryForWindows.Windows.Diagnostics;
 using PinentryForWindows.Windows.Transport;
 using PinentryForWindows.Windows.Ui;
@@ -16,7 +17,8 @@ if (args is ["--ui-helper", var _, var _]) {
 }
 
 using var stop = new CancellationTokenSource();
-var productVersion = typeof(PinentryPaths).Assembly.GetName().Version?.ToString() ?? "unknown";
+var product = ProductInfo.FromAssembly(typeof(PinentryPaths).Assembly, "pfw",
+  "Native GnuPG pinentry for Windows and WSL2");
 Console.CancelKeyPress += (_, e) =>
 {
   e.Cancel = true;
@@ -26,15 +28,15 @@ Console.CancelKeyPress += (_, e) =>
 try {
   if (args.Length != 0) {
     VerboseLog.Write(VerboseEvent.CommandStarted);
-    return await PinentryCli.RunAsync(args, productVersion, stop.Token).ConfigureAwait(false);
+    return await AppCommands.CreateRegistry(product).RunAsync(args, stop.Token).ConfigureAwait(false);
   }
 
   VerboseLog.Write(VerboseEvent.LocalSessionStarted);
   Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
   var nativeEncoding = Encoding.GetEncoding(0, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
   await PinentryProtocol.RunAsync(new StandardIoDuplexStream(Console.OpenStandardInput(), Console.OpenStandardOutput()),
-      "windows", true, new UiCoordinator(static code => PfwErrorReporter.Report(code)),
-      PinentryPaths.CreateCache(static code => PfwErrorReporter.Report(code)), stop.Token, productVersion,
+      "windows", true, new UiCoordinator(static code => ErrorReporter.Report(code)),
+      PinentryPaths.CreateCache(static code => ErrorReporter.Report(code)), stop.Token, product.Version,
       nativeEncoding)
     .ConfigureAwait(false);
   return 0;
@@ -44,6 +46,6 @@ catch (OperationCanceledException) {
 }
 catch (Exception error) {
   // In pinentry mode stderr belongs to gpg-agent, so only fixed text is written.
-  PfwErrorReporter.Report(error, args.Length != 0);
+  ErrorReporter.Report(error, args.Length != 0);
   return error is CodedException { Code: ErrorCode.InvalidValue } ? 2 : 1;
 }

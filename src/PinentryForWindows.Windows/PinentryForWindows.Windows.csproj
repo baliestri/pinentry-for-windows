@@ -26,12 +26,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../Shared/Cli/*.cs" LinkBase="Cli" />
-    <Compile Include="../Shared/Errors/PfwErrorReporter.cs;../Shared/Errors/PfwCertificateFile.cs" LinkBase="Errors" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="../PinentryForWindows.Contracts/PinentryForWindows.Contracts.csproj" />
+    <ProjectReference Include="../PinentryForWindows.Cli/PinentryForWindows.Cli.csproj" />
     <ProjectReference Include="../PinentryForWindows.Core/PinentryForWindows.Core.csproj" />
     <PackageReference Include="AssuanLibrary" />
     <PackageReference Include="Spectre.Console" />

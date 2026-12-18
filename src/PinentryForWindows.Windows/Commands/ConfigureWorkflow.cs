@@ -2,18 +2,18 @@
 // See the LICENSE file in the repository root for full license text.
 
 using Microsoft.Win32;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
 using Spectre.Console;
 
-namespace PinentryForWindows.Windows.Cli;
+namespace PinentryForWindows.Windows.Commands;
 
-internal static class ConfigureCommand {
+internal static class ConfigureWorkflow {
   public static async Task<int> RunAsync(string[] args, CancellationToken ct) {
     if (!TryParseOptions(args, out var options)) {
-      PfwErrorReporter.Report(ErrorCode.InvalidOption, fix: "pfw configure --help");
+      ErrorReporter.Report(ErrorCode.InvalidOption, fix: "pfw configure --help");
       return 2;
     }
 
@@ -31,10 +31,10 @@ internal static class ConfigureCommand {
     var configureBridge = options.Bridge;
 
     if (options is { Gpg: false, Bridge: false } &&
-        CliConsole.IsInteractive) {
-      configureGpg = CliConsole.Confirm("Configure Windows GnuPG (gpg-agent.conf) to use this pinentry?", true,
+        CliOutput.IsInteractive) {
+      configureGpg = CliOutput.Confirm("Configure Windows GnuPG (gpg-agent.conf) to use this pinentry?", true,
         options.AssumeYes);
-      configureBridge = CliConsole.Confirm("Configure the WSL2 bridge (broker) as well?", false, options.AssumeYes);
+      configureBridge = CliOutput.Confirm("Configure the WSL2 bridge (broker) as well?", false, options.AssumeYes);
     }
 
     if (configureGpg) {
@@ -57,7 +57,7 @@ internal static class ConfigureCommand {
     if (existing is not null &&
         !string.Equals(existing, Path.GetFullPath(executable), StringComparison.OrdinalIgnoreCase) &&
         !overwrite) {
-      overwrite = CliConsole.Confirm($"Replace existing pinentry-program ({Markup.Escape(existing)})?", true, false);
+      overwrite = CliOutput.Confirm($"Replace existing pinentry-program ({Markup.Escape(existing)})?", true, false);
     }
 
     var changed = await GnuPgConfigManager.ConfigurePinentryAsync(homeDir, executable, !options.NoRestartAgent,
@@ -101,16 +101,16 @@ internal static class ConfigureCommand {
 
     var brokerOptions = new BrokerOptions(options.EnableGpgAgent, EnableSshAgent: options.EnableSshAgent);
     var enableAutostart = options.Autostart ||
-                          CliConsole.IsInteractive &&
-                          CliConsole.Confirm("Enable background broker autostart at Windows sign-in?", true,
+                          CliOutput.IsInteractive &&
+                          CliOutput.Confirm("Enable background broker autostart at Windows sign-in?", true,
                             options.AssumeYes);
     if (enableAutostart) {
       _ = BrokerProcessManager.EnableAutostart(brokerDir, brokerOptions);
     }
 
     var startNow = options.StartNow ||
-                   CliConsole.IsInteractive &&
-                   CliConsole.Confirm("Start the background broker now?", true, options.AssumeYes);
+                   CliOutput.IsInteractive &&
+                   CliOutput.Confirm("Start the background broker now?", true, options.AssumeYes);
     if (startNow) {
       _ = await BrokerProcessManager.StartAsync(brokerDir, brokerOptions, ct).ConfigureAwait(false);
     }
@@ -120,7 +120,7 @@ internal static class ConfigureCommand {
     var homeDir = await GnuPgConfigManager.TryResolveHomeDirectoryAsync(ct).ConfigureAwait(false);
     if (homeDir is not null) {
       var restore = true;
-      if (CliConsole.IsInteractive &&
+      if (CliOutput.IsInteractive &&
           !options.AssumeYes) {
         var choice = AnsiConsole.Prompt(new SelectionPrompt<string>()
           .Title("How should Windows gpg-agent.conf be updated?")
@@ -136,8 +136,8 @@ internal static class ConfigureCommand {
     }
 
     var clearCache = options.ClearCache ||
-                     CliConsole.IsInteractive &&
-                     CliConsole.Confirm("Clear persistent Windows Hello cache?", false, options.AssumeYes);
+                     CliOutput.IsInteractive &&
+                     CliOutput.Confirm("Clear persistent Windows Hello cache?", false, options.AssumeYes);
     if (clearCache) {
       _ = await PinentryPaths.CreateCache().ClearAllAsync(ct).ConfigureAwait(false);
       AnsiConsole.MarkupLine("[green]Persistent cache cleared.[/]");
@@ -145,8 +145,8 @@ internal static class ConfigureCommand {
 
     var brokerDir = options.BrokerDirectory ?? BrokerProcessManager.DefaultBrokerDirectory;
     var resetBroker = options.ResetBroker ||
-                      CliConsole.IsInteractive &&
-                      CliConsole.Confirm("Stop broker, disable autostart, and remove broker identity?", false,
+                      CliOutput.IsInteractive &&
+                      CliOutput.Confirm("Stop broker, disable autostart, and remove broker identity?", false,
                         options.AssumeYes);
     if (resetBroker) {
       _ = BrokerProcessManager.Stop(brokerDir);

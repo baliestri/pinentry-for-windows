@@ -5,10 +5,10 @@ using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Win32;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Core.Abstractions;
 using PinentryForWindows.Core.Protocol;
-using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Diagnostics;
 using PinentryForWindows.Windows.Ui;
 
@@ -208,7 +208,7 @@ internal sealed class BrokerHost(
 
   // The peer only ever sees the connection close; the reason stays on this side.
   private void ReportSessionError(ErrorCode code) {
-    PfwErrorReporter.Report(code);
+    ErrorReporter.Report(code);
     errorLog?.Write(code);
   }
 }

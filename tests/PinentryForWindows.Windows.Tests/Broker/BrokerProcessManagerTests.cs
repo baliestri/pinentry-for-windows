@@ -3,7 +3,7 @@
 
 using System.Text;
 using PinentryForWindows.Windows.Broker;
-using PinentryForWindows.Windows.Cli;
+using PinentryForWindows.Windows.Commands;
 
 namespace PinentryForWindows.Windows.Tests.Broker;
 
@@ -63,7 +63,7 @@ public sealed class BrokerProcessManagerTests {
   [Fact]
   public void Broker_options_survive_the_command_line() {
     var options = new BrokerOptions(true, @"C:\GnuPG\S.gpg-agent.extra", true, "my-agent");
-    Assert.True(PinentryCli.TryParseBrokerInvocation([@"C:\Data\broker", .. options.ToArguments()],
+    Assert.True(BrokerCommand.TryParseBrokerInvocation([@"C:\Data\broker", .. options.ToArguments()],
       out var directory, out var parsed));
     Assert.Equal(@"C:\Data\broker", directory);
     Assert.Equal(options, parsed);
@@ -75,7 +75,7 @@ public sealed class BrokerProcessManagerTests {
   [InlineData("--enable-ssh-agent", "--ssh-agent-pipe", @"\\server\pipe\agent")]
   [InlineData("--gpg-extra-socket", @"C:\GnuPG\S.gpg-agent.extra")]
   public void Incomplete_broker_options_are_refused(params string[] arguments)
-    => Assert.False(PinentryCli.TryParseBrokerInvocation(arguments, out var _, out var _));
+    => Assert.False(BrokerCommand.TryParseBrokerInvocation(arguments, out var _, out var _));
 
   private static string TestDirectory() {
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));

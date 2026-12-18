@@ -4,7 +4,7 @@
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Text;
-using PinentryForWindows.Linux.Cli;
+using PinentryForWindows.Linux.Commands;
 using PinentryForWindows.Linux.Relay;
 
 namespace PinentryForWindows.Linux.Tests;
@@ -56,16 +56,16 @@ public sealed class AgentServiceManagerTests {
       var agentConfig = Path.Combine(directory, "gpg-agent.conf");
       await File.WriteAllTextAsync(agentConfig, "no-autostart\ndefault-cache-ttl 60\n", ct).ConfigureAwait(false);
 
-      var misplaced = RelayDoctorCommand.ForwardingCheck(directory, agentSocket, relaySocket);
-      Assert.Equal(RelayDoctorCommand.DoctorSeverity.Fail, misplaced.Severity);
+      var misplaced = RelayDiagnostics.ForwardingCheck(directory, agentSocket, relaySocket);
+      Assert.Equal(RelayDiagnostics.DoctorSeverity.Fail, misplaced.Severity);
       await misplaced.FixAsync!(ct).ConfigureAwait(false);
       Assert.True(GnuPgForwarding.IsForwardingMode(directory));
       Assert.False(GnuPgForwarding.HasMisplacedNoAutostart(directory));
       Assert.Contains("default-cache-ttl 60", await File.ReadAllTextAsync(agentConfig, ct).ConfigureAwait(false),
         StringComparison.Ordinal);
 
-      var unlinked = RelayDoctorCommand.ForwardingCheck(directory, agentSocket, relaySocket);
-      Assert.Equal(RelayDoctorCommand.DoctorSeverity.Warn, unlinked.Severity);
+      var unlinked = RelayDiagnostics.ForwardingCheck(directory, agentSocket, relaySocket);
+      Assert.Equal(RelayDiagnostics.DoctorSeverity.Warn, unlinked.Severity);
       await unlinked.FixAsync!(ct).ConfigureAwait(false);
       Assert.Equal(GnuPgForwarding.LinkState.Linked, GnuPgForwarding.Inspect(agentSocket, relaySocket));
 
@@ -118,15 +118,15 @@ public sealed class AgentServiceManagerTests {
     Assert.Contains("/relay\" --ssh\n", AgentServiceManager.FormatSystemdUnit("/home/user/.local/bin/pfw-relay",
         "/run/user/1000/pfw/S.gpg-agent", "/home/user/.config/PinentryForWindows/relay", true),
       StringComparison.Ordinal);
-    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Ok,
-      RelayDoctorCommand.ServiceCheck(unit, "/home/user/.local/bin/pfw-relay").Severity);
-    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Warn,
-      RelayDoctorCommand.ServiceCheck(unit, "/home/user/.nix-profile/bin/pfw-relay").Severity);
+    Assert.Equal(RelayDiagnostics.DoctorSeverity.Ok,
+      RelayDiagnostics.ServiceCheck(unit, "/home/user/.local/bin/pfw-relay").Severity);
+    Assert.Equal(RelayDiagnostics.DoctorSeverity.Warn,
+      RelayDiagnostics.ServiceCheck(unit, "/home/user/.nix-profile/bin/pfw-relay").Severity);
 
     const string SOCKET = "/run/user/1000/pfw/S.ssh-agent";
-    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Info, RelayDoctorCommand.SshCheck(SOCKET, false, SOCKET).Severity);
-    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Ok, RelayDoctorCommand.SshCheck(SOCKET, true, SOCKET).Severity);
-    Assert.Equal(RelayDoctorCommand.DoctorSeverity.Warn, RelayDoctorCommand.SshCheck(SOCKET, true, null).Severity);
+    Assert.Equal(RelayDiagnostics.DoctorSeverity.Info, RelayDiagnostics.SshCheck(SOCKET, false, SOCKET).Severity);
+    Assert.Equal(RelayDiagnostics.DoctorSeverity.Ok, RelayDiagnostics.SshCheck(SOCKET, true, SOCKET).Severity);
+    Assert.Equal(RelayDiagnostics.DoctorSeverity.Warn, RelayDiagnostics.SshCheck(SOCKET, true, null).Severity);
     Assert.Contains(
       "ExecStart=\"/home/user/.local/bin/pfw-relay\" agent run \"/run/user/1000/pfw/S.gpg-agent\" --dir \"/home/user/.config/PinentryForWindows/relay\"",
       unit, StringComparison.Ordinal);

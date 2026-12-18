@@ -2,6 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using PinentryForWindows.Windows.Broker;
 
@@ -83,7 +84,9 @@ public sealed class ProcessIntegrationTests {
     await process.StandardInput.WriteLineAsync("SETTITLE Test%20Pinentry");
     Assert.StartsWith("OK", await process.StandardOutput.ReadLineAsync(deadline.Token));
     await process.StandardInput.WriteLineAsync("GETINFO version");
-    Assert.Equal("D " + typeof(BrokerIdentity).Assembly.GetName().Version,
+    // The protocol reports the same version as --version, without the "v" of the header line.
+    Assert.Equal("D " + typeof(BrokerIdentity).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
       await process.StandardOutput.ReadLineAsync(deadline.Token));
     Assert.StartsWith("OK", await process.StandardOutput.ReadLineAsync(deadline.Token));
     await process.StandardInput.WriteLineAsync("GETINFO flavor");

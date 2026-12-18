@@ -7,8 +7,8 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Errors;
 using PinentryForWindows.Linux.Security;
 
 namespace PinentryForWindows.Linux.Relay;
@@ -68,7 +68,7 @@ internal static partial class AgentServiceManager {
         return 0;
       }
 
-      Console.WriteLine("It does not serve the SSH agent; run pfw-relay agent stop, then start it again with --ssh.");
+      Console.WriteLine("It does not serve the SSH agent; run pfw agent stop, then start it again with --ssh.");
       return 1;
     }
 
@@ -84,7 +84,7 @@ internal static partial class AgentServiceManager {
     WriteSshHint(record.SshSocketPath);
     if (!identity.IsBrokerPinned) {
       // The relay picks the pin up on the next connection, so starting before pairing stays possible.
-      PfwErrorReporter.Report(ErrorCode.BrokerNotPinned,
+      ErrorReporter.Report(ErrorCode.BrokerNotPinned,
         "the relay is running, but connections will fail until a broker certificate is pinned");
     }
 
@@ -208,7 +208,7 @@ internal static partial class AgentServiceManager {
         UnitServesSsh(installed)) {
       ssh = true;
       Console.WriteLine("Keeping the SSH agent socket that the service already serves.");
-      Console.WriteLine("To drop it, run pfw-relay agent service uninstall, then install again.");
+      Console.WriteLine("To drop it, run pfw agent service uninstall, then install again.");
     }
 
     await File.WriteAllTextAsync(unitPath, FormatSystemdUnit(executable, fullSocketPath, fullRelayDir, ssh),

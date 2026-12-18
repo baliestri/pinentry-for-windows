@@ -2,10 +2,10 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Text.RegularExpressions;
-using PinentryForWindows.Cli;
+using PinentryForWindows.Cli.Terminal;
 using Spectre.Console;
 
-namespace PinentryForWindows.Tests.Shared;
+namespace PinentryForWindows.Cli.Tests;
 
 /// <summary>Keeps fixed colors out of both command lines, so their output follows the terminal theme.</summary>
 public sealed partial class CliThemeTests {
@@ -42,7 +42,7 @@ public sealed partial class CliThemeTests {
   [Fact]
   public void Sources_have_no_fixed_colors() {
     var files = Directory.EnumerateFiles(SourcePath, "*.cs", SearchOption.AllDirectories)
-      .Where(static path => string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "Cli",
+      .Where(static path => !path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar,
         StringComparison.Ordinal)).ToArray();
     Assert.NotEmpty(files);
     Assert.All(files, static path => Assert.All(StyleText.Matches(File.ReadAllText(path)), match =>

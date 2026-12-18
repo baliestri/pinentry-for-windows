@@ -4,7 +4,6 @@
 using System.Globalization;
 using System.Text;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Windows.Broker;
 
@@ -20,7 +19,7 @@ internal sealed class BrokerErrorLog(string brokerDirectory, long maxBytes = 256
 
   public void Write(ErrorCode code) {
     var line =
-      $"{DateTime.UtcNow.ToString(TIME_FORMAT, CultureInfo.InvariantCulture)} {PfwErrorReporter.CodeText(code)} {ErrorCatalog.Get(code).Title}\n";
+      $"{DateTime.UtcNow.ToString(TIME_FORMAT, CultureInfo.InvariantCulture)} {ErrorCatalog.CodeText(code)} {ErrorCatalog.Get(code).Title}\n";
     lock (_sync) {
       try {
         Directory.CreateDirectory(brokerDirectory);

@@ -16,7 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+    <Compile Include="../Shared/ErrorAssert.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <ItemGroup>

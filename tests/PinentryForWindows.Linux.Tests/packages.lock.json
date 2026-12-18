@@ -135,6 +135,14 @@
       "pfw": {
         "type": "Project",
         "dependencies": {
+          "PinentryForWindows.Cli": "[1.0.0, )",
+          "PinentryForWindows.Contracts": "[1.0.0, )",
+          "Spectre.Console": "[0.57.2, )"
+        }
+      },
+      "pinentryforwindows.cli": {
+        "type": "Project",
+        "dependencies": {
           "PinentryForWindows.Contracts": "[1.0.0, )",
           "Spectre.Console": "[0.57.2, )"
         }

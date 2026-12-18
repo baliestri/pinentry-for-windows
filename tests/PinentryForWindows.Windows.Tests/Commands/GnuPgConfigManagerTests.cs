@@ -2,9 +2,9 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Text;
-using PinentryForWindows.Windows.Cli;
+using PinentryForWindows.Windows.Commands;
 
-namespace PinentryForWindows.Windows.Tests.Cli;
+namespace PinentryForWindows.Windows.Tests.Commands;
 
 public sealed class GnuPgConfigManagerTests {
   [Fact]

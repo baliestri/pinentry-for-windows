@@ -3,9 +3,9 @@
 
 using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Windows.Broker;
-using PinentryForWindows.Windows.Cli;
+using PinentryForWindows.Windows.Commands;
 
-namespace PinentryForWindows.Windows.Tests.Cli;
+namespace PinentryForWindows.Windows.Tests.Commands;
 
 public sealed class PinentryDiagnosticsTests {
   private const string BROKER_DIRECTORY = @"C:\Data\broker";

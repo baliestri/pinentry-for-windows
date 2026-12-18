@@ -10,12 +10,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../Shared/Cli/*.cs" LinkBase="Cli" />
-    <Compile Include="../Shared/Errors/PfwErrorReporter.cs;../Shared/Errors/PfwCertificateFile.cs" LinkBase="Errors" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="../PinentryForWindows.Contracts/PinentryForWindows.Contracts.csproj" />
+    <ProjectReference Include="../PinentryForWindows.Cli/PinentryForWindows.Cli.csproj" />
     <PackageReference Include="Spectre.Console" />
   </ItemGroup>
 

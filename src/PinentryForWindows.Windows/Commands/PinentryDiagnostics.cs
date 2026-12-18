@@ -4,19 +4,21 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.Win32;
+using PinentryForWindows.Cli.Commands;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
 using Spectre.Console;
-using static PinentryForWindows.Cli.CliTheme;
+using static PinentryForWindows.Cli.Terminal.CliTheme;
 
-namespace PinentryForWindows.Windows.Cli;
+namespace PinentryForWindows.Windows.Commands;
 
 internal static class PinentryDiagnostics {
-  public static async Task<int> RunAsync(string productVersion, bool fix, bool assumeYes, CancellationToken ct) {
-    var console = CliConsole.CreateConsole();
-    CliConsole.WriteBanner(console, "DOCTOR / local & WSL2 bridge diagnostics");
+  public static async Task<int> RunAsync(ProductInfo product, bool fix, bool assumeYes, CancellationToken ct) {
+    var productVersion = product.DisplayVersion;
+    var console = CliOutput.CreateConsole();
+    CliOutput.WriteBanner(console, "DOCTOR / local & WSL2 bridge diagnostics");
 
     var checks = await RunChecksWithStatusAsync(console, productVersion, ct).ConfigureAwait(false);
     RenderReport(console, checks);
@@ -37,7 +39,7 @@ internal static class PinentryDiagnostics {
 
   private static async Task<List<DoctorCheck>> RunChecksWithStatusAsync(IAnsiConsole console, string productVersion,
     CancellationToken ct) {
-    if (!CliConsole.IsInteractive) {
+    if (!CliOutput.IsInteractive) {
       return await CollectChecksAsync(productVersion, null, ct).ConfigureAwait(false);
     }
 
@@ -293,18 +295,18 @@ internal static class PinentryDiagnostics {
     }
 
     if (!fixFlag &&
-        !CliConsole.IsInteractive) {
+        !CliOutput.IsInteractive) {
       return false;
     }
 
     DoctorCheck[] selected;
-    if (fixFlag && (assumeYes || !CliConsole.IsInteractive)) {
+    if (fixFlag && (assumeYes || !CliOutput.IsInteractive)) {
       selected = fixable;
     }
     else {
       console.WriteLine();
       if (!fixFlag &&
-          !CliConsole.Confirm($"Found {fixable.Length} fixable issue(s). Select fixes to apply now?", false, false)) {
+          !CliOutput.Confirm($"Found {fixable.Length} fixable issue(s). Select fixes to apply now?", false, false)) {
         return false;
       }
 
@@ -337,7 +339,7 @@ internal static class PinentryDiagnostics {
   }
 
   private static async Task ExecuteFixesAsync(IAnsiConsole console, DoctorCheck[] selected, CancellationToken ct) {
-    if (!CliConsole.IsInteractive) {
+    if (!CliOutput.IsInteractive) {
       foreach (var check in selected) {
         await check.FixAsync!(ct).ConfigureAwait(false);
         console.MarkupLine($"[green]✓ Fixed[/] [{COMMAND}]{Markup.Escape(check.Name)}[/]");
@@ -377,7 +379,7 @@ internal static class PinentryDiagnostics {
         var fixTag = check.FixAsync is not null && check.Severity is DoctorSeverity.Warn or DoctorSeverity.Fail
           ? " [dim](fixable)[/]"
           : string.Empty;
-        var codeTag = check.Code is { } code ? $" [dim]{PfwErrorReporter.CodeText(code)}[/]" : string.Empty;
+        var codeTag = check.Code is { } code ? $" [dim]{ErrorCatalog.CodeText(code)}[/]" : string.Empty;
         grid.AddRow(
           new Markup(symbol),
           new Markup($"[{COMMAND}]{Markup.Escape(check.Name)}[/]"),
@@ -389,7 +391,7 @@ internal static class PinentryDiagnostics {
     }
 
     if (checks.Any(static check => check.Code is not null)) {
-      console.MarkupLine($"[dim]Look up PFW codes at {Markup.Escape(PfwErrorReporter.WIKI_URL)}[/]");
+      console.MarkupLine($"[dim]Look up PFW codes at {Markup.Escape(ErrorReporter.WIKI_URL)}[/]");
     }
 
     var failures = checks.Count(static c => c.Severity == DoctorSeverity.Fail);

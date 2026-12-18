@@ -1,23 +1,17 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
-using System.Diagnostics.CodeAnalysis;
 using PinentryForWindows.Contracts.Errors;
 
-namespace PinentryForWindows.Errors;
+namespace PinentryForWindows.Cli.Terminal;
 
 /// <summary>Renders coded errors on stderr; stdout may be carrying the Assuan protocol.</summary>
-internal static class PfwErrorReporter {
+public static class ErrorReporter {
   public const string WIKI_URL = "https://github.com/baliestri/pinentry-for-windows/blob/main/wiki/errors.md";
 
-  public static string CodeText(ErrorCode code)
-    => ErrorCatalog.CodeText(code);
-
-  [SuppressMessage("ReSharper", "MemberCanBePrivate.Global",
-    Justification = "Reporter tests that call Format return when this type moves to the Cli project.")]
   public static string Format(ErrorCode code, string? detail = null, string? fix = null) {
     var info = ErrorCatalog.Get(code);
-    var text = CodeText(code);
+    var text = ErrorCatalog.CodeText(code);
     return string.Join(Environment.NewLine,
       $"error {text}: {info.Title}",
       $"  why: {SingleLine(detail ?? info.Cause)}",
@@ -26,8 +20,6 @@ internal static class PfwErrorReporter {
       string.Empty);
   }
 
-  [SuppressMessage("ReSharper", "MemberCanBePrivate.Global",
-    Justification = "Reporter tests that call Classify return when this type moves to the Cli project.")]
   public static ErrorCode Classify(Exception error)
     => error switch {
       CodedException known => known.Code,

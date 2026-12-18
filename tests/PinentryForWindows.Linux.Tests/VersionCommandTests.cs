@@ -3,6 +3,8 @@
 
 using System.Diagnostics;
 using System.Net.Sockets;
+using PinentryForWindows.Cli.Commands;
+using PinentryForWindows.Linux.Commands;
 
 namespace PinentryForWindows.Linux.Tests;
 
@@ -16,7 +18,7 @@ public sealed class VersionCommandTests {
     var (exitCode, stdout, stderr) = await RunRelayAsync("--version");
     Assert.Equal(0, exitCode);
     Assert.Matches(
-      @"\APinentry for Windows - Relay v\d+\.\d+\.\d+ \([0-9a-f]+ (\d{4}-\d{2}-\d{2}|unknown), zlib/libpng License\)\n\z",
+      @"\APinentry for Windows v\d+\.\d+\.\d+ \([0-9a-f]+ (\d{4}-\d{2}-\d{2}|unknown), zlib/libpng License\)\n\z",
       stdout);
     Assert.Empty(stderr);
   }
@@ -29,7 +31,7 @@ public sealed class VersionCommandTests {
 
     var (exitCode, stdout, stderr) = await RunRelayAsync("--help");
     Assert.Equal(0, exitCode);
-    Assert.Contains("Pinentry for Windows - Relay", stdout);
+    Assert.Contains("Pinentry for Windows v", stdout);
     Assert.Contains("zlib/libpng License", stdout);
     Assert.Contains("doctor", stdout);
     Assert.Contains("configure", stdout);
@@ -45,9 +47,33 @@ public sealed class VersionCommandTests {
 
     var (exitCode, stdout, stderr) = await RunRelayAsync("--no-color", "--version");
     Assert.Equal(0, exitCode);
-    Assert.Contains("Pinentry for Windows - Relay", stdout);
+    Assert.Contains("Pinentry for Windows v", stdout);
     Assert.DoesNotContain("\x1b", stdout, StringComparison.Ordinal);
     Assert.Empty(stderr);
+  }
+
+  [Fact]
+  public async Task Registry_lists_every_command_and_rejects_unknown_ones_without_echoing_them() {
+    if (!OperatingSystem.IsLinux()) {
+      return;
+    }
+
+    var product = new ProductInfo("pfw", "tagline", "3.0.0", "abc1234", "2026-12-18");
+    var output = new StringWriter();
+    Assert.Equal(0, await AppCommands.CreateRegistry(product, output, new StringWriter())
+      .RunAsync(["--help"], TestContext.Current.CancellationToken));
+    var help = output.ToString();
+    var listed = help.Split('\n').Select(static line => line.Trim().Split(' ')[0]).ToList();
+    Assert.All(["doctor", "configure", "identity", "agent"],
+      name => Assert.Contains(name, listed, StringComparer.Ordinal));
+    Assert.InRange(listed.IndexOf("configure"), 0, listed.IndexOf("identity"));
+
+    var error = new StringWriter();
+    Assert.Equal(2, await AppCommands.CreateRegistry(product, new StringWriter(), error)
+      .RunAsync(["sensitive-cli-argument"], TestContext.Current.CancellationToken));
+    Assert.Contains("error PFW101: ", error.ToString(), StringComparison.Ordinal);
+    Assert.Contains("fix: pfw --help", error.ToString(), StringComparison.Ordinal);
+    Assert.DoesNotContain("sensitive-cli-argument", error.ToString(), StringComparison.Ordinal);
   }
 
   [Fact]

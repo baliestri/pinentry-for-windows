@@ -4,10 +4,12 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Microsoft.Win32;
+using PinentryForWindows.Cli.Commands;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
+using PinentryForWindows.Windows.Commands;
 
-namespace PinentryForWindows.Windows.Tests.Cli;
+namespace PinentryForWindows.Windows.Tests.Commands;
 
 public sealed class CliCompatibilityTests {
   private const string GRIP = "0123456789ABCDEF0123456789ABCDEF01234567";
@@ -129,6 +131,22 @@ public sealed class CliCompatibilityTests {
       Assert.Contains("--no-color", result.StdOut);
     }
     finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Registry_lists_core_commands_before_platform_commands() {
+    var output = new StringWriter();
+    var registry = AppCommands.CreateRegistry(new ProductInfo("pfw", "tagline", "3.0.0", "abc1234", "2026-12-18"),
+      output, new StringWriter());
+
+    Assert.Equal(0, await registry.RunAsync(["--help"], TestContext.Current.CancellationToken));
+    Assert.Equal(new[] { "doctor", "configure", "cache", "broker", "client" },
+      registry.Commands.Select(static command => command.Name), StringComparer.Ordinal);
+    var help = output.ToString();
+    Assert.StartsWith("Pinentry for Windows v3.0.0 (abc1234 2026-12-18, zlib/libpng License)", help,
+      StringComparison.Ordinal);
+    var listed = help.Split('\n').Select(static line => line.Trim().Split(' ')[0]).ToList();
+    Assert.InRange(listed.IndexOf("configure"), 0, listed.IndexOf("cache"));
   }
 
   [Fact]

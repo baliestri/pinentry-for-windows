@@ -4,8 +4,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Windows.Broker;
 
@@ -75,7 +75,7 @@ internal sealed class BrokerIdentity(string directory) {
       return null;
     }
 
-    using var certificate = PfwCertificateFile.Load(PublicPath, ErrorCode.BrokerIdentityDamaged);
+    using var certificate = CertificateFile.Load(PublicPath, ErrorCode.BrokerIdentityDamaged);
     return certificate.NotAfter.ToUniversalTime();
   }
 
@@ -111,7 +111,7 @@ internal sealed class BrokerIdentity(string directory) {
   ///   never leaves the previous certificate accepted.
   /// </summary>
   public void ReplaceClient(string certificatePath, string origin) {
-    using var certificate = PfwCertificateFile.Load(certificatePath);
+    using var certificate = CertificateFile.Load(certificatePath);
     var fingerprint = Fingerprint(certificate);
     if (!File.Exists(Path.Combine(ClientsPath, fingerprint + ".origin"))) {
       ApproveClient(certificatePath, origin);
@@ -154,7 +154,7 @@ internal sealed class BrokerIdentity(string directory) {
       throw new CodedException(ErrorCode.InvalidOrigin);
     }
 
-    using var certificate = PfwCertificateFile.Load(certificatePath);
+    using var certificate = CertificateFile.Load(certificatePath);
     CheckValidity(certificate);
     Directory.CreateDirectory(ClientsPath);
     var fingerprint = Fingerprint(certificate);
@@ -235,7 +235,7 @@ internal sealed class BrokerIdentity(string directory) {
   }
 
   private void Approve(string certificatePath, string approval, string content) {
-    using var certificate = PfwCertificateFile.Load(certificatePath);
+    using var certificate = CertificateFile.Load(certificatePath);
     CheckValidity(certificate);
     var fingerprint = Fingerprint(certificate);
     var publicPath = Path.Combine(ClientsPath, fingerprint + ".cer");

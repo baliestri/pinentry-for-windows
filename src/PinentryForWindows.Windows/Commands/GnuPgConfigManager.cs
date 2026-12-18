@@ -7,7 +7,7 @@ using System.Globalization;
 using System.Text;
 using PinentryForWindows.Contracts.Errors;
 
-namespace PinentryForWindows.Windows.Cli;
+namespace PinentryForWindows.Windows.Commands;
 
 internal static class GnuPgConfigManager {
   private const string PREVIOUS_PREFIX = "# pinentry-for-windows previous-pinentry-program: ";

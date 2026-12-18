@@ -34,6 +34,13 @@
         "resolved": "0.57.2",
         "contentHash": "Y1+u73shwP+JYHmrkdN6bSt2kaGBEAafhi2nrecczbXdFRey+k7J/WF9YPfcB0rqivv2S8fmif6FSBq9m/AFvw=="
       },
+      "pinentryforwindows.cli": {
+        "type": "Project",
+        "dependencies": {
+          "PinentryForWindows.Contracts": "[1.0.0, )",
+          "Spectre.Console": "[0.57.2, )"
+        }
+      },
       "pinentryforwindows.contracts": {
         "type": "Project"
       }
