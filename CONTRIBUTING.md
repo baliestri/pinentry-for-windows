@@ -14,11 +14,11 @@ in the [README](README.md).
 
 The source is grouped by responsibility:
 
-| Project                    | Responsibility                                                      |
-| :------------------------- | :------------------------------------------------------------------ |
-| `PinentryForWindows.Core`  | Assuan commands and contracts; no Windows API dependency.           |
-| `PinentryForWindows`       | Windows executable: broker, cache, and UI. Publishes `pfw.exe`.     |
-| `PinentryForWindows.Relay` | Linux connection and certificate validation. Publishes `pfw-relay`. |
+| Project                      | Responsibility                                                  |
+| :--------------------------- | :-------------------------------------------------------------- |
+| `PinentryForWindows.Core`    | Assuan commands and abstractions; no Windows API dependency.    |
+| `PinentryForWindows.Windows` | Windows executable: broker, cache, and UI. Publishes `pfw.exe`. |
+| `PinentryForWindows.Linux`   | Linux connection and certificate validation. Publishes `pfw`.   |
 
 The release workflow renames the two outputs to the architecture-suffixed assets listed in the README.
 
@@ -29,10 +29,10 @@ Run these from the repository root:
 ```powershell
 dotnet restore PinentryForWindows.slnx
 dotnet test --solution PinentryForWindows.slnx -c Debug
-dotnet publish src/PinentryForWindows/PinentryForWindows.csproj -c Release -r win-x64
-pwsh -NoProfile -File tests/Test-PinentryForWindows.ps1
-pwsh -NoProfile -File tests/Test-InstallerConfig.ps1
-pwsh -NoProfile -File tests/Test-BridgeSetup.ps1
+dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj -c Release -r win-x64
+pwsh -NoProfile -File tests/scripts/Test-PinentryForWindows.ps1
+pwsh -NoProfile -File tests/scripts/Test-InstallerConfig.ps1
+pwsh -NoProfile -File tests/scripts/Test-BridgeSetup.ps1
 ```
 
 The test runner is Microsoft.Testing.Platform, so `dotnet test` takes an explicit `--solution` or `--project`
@@ -46,12 +46,12 @@ temporary GnuPG home; use only the script's dummy passphrase (`teste123` by defa
 
 ## Build and test the Linux relay
 
-Test the Core and Relay projects separately in WSL2; the solution itself targets Windows:
+Test the Core and Linux projects separately in WSL2; the solution itself targets Windows:
 
 ```bash
 dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Debug
-dotnet test --project tests/PinentryForWindows.Relay.Tests/PinentryForWindows.Relay.Tests.csproj -c Debug
-dotnet publish src/PinentryForWindows.Relay/PinentryForWindows.Relay.csproj -c Release -r linux-x64
+dotnet test --project tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj -c Debug
+dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj -c Release -r linux-x64
 ```
 
 Use `linux-arm64` instead of `linux-x64` on ARM64. The WSL installer has an isolated check that uses a disposable
@@ -59,7 +59,7 @@ Use `linux-arm64` instead of `linux-x64` on ARM64. The WSL installer has an isol
 
 ```bash
 mkdir -p artifacts
-bash tests/Test-InstallerWsl.sh
+bash tests/scripts/Test-InstallerWsl.sh
 ```
 
 ## What automated tests do not cover
@@ -78,7 +78,7 @@ and leaves them as run artifacts, creating no tag or release.
 ## Measuring prompt latency
 
 To measure the local `GETPIN` dispatch-to-Windows Security API interval, run
-`pwsh -NoProfile -File tests/Measure-PinentryLatency.ps1 -Samples 21` with a published Windows x64 AOT binary available
+`pwsh -NoProfile -File tests/scripts/Measure-PinentryLatency.ps1 -Samples 21` with a published Windows x64 AOT binary available
 under `artifacts/release-check-win-x64/`. Cancel every dialog; no password is required. The script reports the first
 sample separately, median/p95 over the remaining prompts, and helper allocation/memory samples, then removes its
 numeric-only measurement files.
@@ -104,7 +104,7 @@ measurements.
   jb inspectcode PinentryForWindows.slnx --stdout --format=Text
   ```
 
-- **Interop is generated.** CsWin32 generates Windows interop from `src/PinentryForWindows/NativeMethods.txt`; edit
+- **Interop is generated.** CsWin32 generates Windows interop from `src/PinentryForWindows.Windows/NativeMethods.txt`; edit
   that input, not the generated files under `obj/`.
 - **Diagnostics stay redacted.** Protocol stdout carries Assuan only. Never log passphrases, Assuan payloads, key
   descriptions or grips, or certificate contents.

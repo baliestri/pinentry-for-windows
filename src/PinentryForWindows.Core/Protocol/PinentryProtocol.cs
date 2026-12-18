@@ -4,8 +4,8 @@
 using System.Text;
 using AssuanLibrary.Server;
 using AssuanLibrary.Transport;
+using PinentryForWindows.Core.Abstractions;
 using PinentryForWindows.Core.Commands;
-using PinentryForWindows.Core.Contracts;
 
 namespace PinentryForWindows.Core.Protocol;
 

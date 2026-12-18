@@ -61,7 +61,7 @@ jobs:
 
       - name: Test release version in an isolated shallow checkout
         shell: bash
-        run: bash tests/Test-ReleaseVersion.sh
+        run: bash tests/scripts/Test-ReleaseVersion.sh
 
       - name: Test pinentry, installer and streamed broker setup
         run: |
@@ -69,15 +69,15 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Path artifacts -Force | Out-Null
           dotnet test --solution PinentryForWindows.slnx -c Release
-          pwsh -NoProfile -File tests/Test-InstallerConfig.ps1
-          pwsh -NoProfile -NonInteractive -File tests/Test-BridgeSetup.ps1
+          pwsh -NoProfile -File tests/scripts/Test-InstallerConfig.ps1
+          pwsh -NoProfile -NonInteractive -File tests/scripts/Test-BridgeSetup.ps1
 
       - name: Publish ${{ matrix.runtime }} Native AOT
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $publish = Join-Path $env:RUNNER_TEMP "publish-$env:RUNTIME"
-          dotnet publish src/PinentryForWindows/PinentryForWindows.csproj `
+          dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj `
             -c Release -r $env:RUNTIME -o $publish
 
       - name: Smoke test published Windows pinentry
@@ -199,21 +199,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          bash tests/Test-ReleaseVersion.sh
+          bash tests/scripts/Test-ReleaseVersion.sh
           dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Release
-          dotnet test --project tests/PinentryForWindows.Relay.Tests/PinentryForWindows.Relay.Tests.csproj -c Release
-          bash tests/Test-InstallerWsl.sh
+          dotnet test --project tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj -c Release
+          bash tests/scripts/Test-InstallerWsl.sh
 
       - name: Publish ${{ matrix.runtime }} Native AOT
         run: |
           set -euo pipefail
-          dotnet publish src/PinentryForWindows.Relay/PinentryForWindows.Relay.csproj \
+          dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj \
             -c Release -r "$RUNTIME" -o "$RUNNER_TEMP/publish-$RUNTIME"
 
       - name: Smoke test published Linux relay identity
         run: |
           set -euo pipefail
-          executable="$RUNNER_TEMP/publish-$RUNTIME/pfw-relay"
+          executable="$RUNNER_TEMP/publish-$RUNTIME/pfw"
           test -x "$executable"
           "$executable" --help > /dev/null
           if [[ -n "${RELEASE_VERSION:-}" ]]; then
@@ -237,7 +237,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/artifacts"
-          install -m 0755 "$RUNNER_TEMP/publish-$RUNTIME/pfw-relay" \
+          install -m 0755 "$RUNNER_TEMP/publish-$RUNTIME/pfw" \
             "$RUNNER_TEMP/artifacts/pfw-relay-linux-$ASSET_ARCH"
           test -s "$RUNNER_TEMP/artifacts/pfw-relay-linux-$ASSET_ARCH"
 

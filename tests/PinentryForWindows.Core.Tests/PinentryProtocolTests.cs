@@ -3,7 +3,7 @@
 
 using System.Text;
 using AssuanLibrary.Protocol;
-using PinentryForWindows.Core.Contracts;
+using PinentryForWindows.Core.Abstractions;
 using PinentryForWindows.Core.Protocol;
 
 namespace PinentryForWindows.Core.Tests;

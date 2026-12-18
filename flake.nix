@@ -36,7 +36,7 @@
       apps = forAllSystems (system: {
         pfw-relay = {
           type = "app";
-          program = "${self.packages.${system}.pfw-relay}/bin/pfw-relay";
+          program = "${self.packages.${system}.pfw-relay}/bin/pfw";
           meta = self.packages.${system}.pfw-relay.meta;
         };
         default = self.apps.${system}.pfw-relay;

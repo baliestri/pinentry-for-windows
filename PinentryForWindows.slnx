@@ -12,18 +12,19 @@
   </Folder>
   <Folder Name="/Source/">
     <Project Path="src/PinentryForWindows.Core/PinentryForWindows.Core.csproj" />
-    <Project Path="src/PinentryForWindows/PinentryForWindows.csproj" />
-    <Project Path="src/PinentryForWindows.Relay/PinentryForWindows.Relay.csproj" />
+    <Project Path="src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj" />
+    <Project Path="src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj" />
   </Folder>
   <Folder Name="/Tests/">
-    <File Path="tests/Measure-PinentryLatency.ps1" />
-    <File Path="tests/Test-BridgeSetup.ps1" />
-    <File Path="tests/Test-InstallerConfig.ps1" />
-    <File Path="tests/Test-InstallerWsl.sh" />
-    <File Path="tests/Test-PinentryForWindows.ps1" />
+    <File Path="tests/scripts/Measure-PinentryLatency.ps1" />
+    <File Path="tests/scripts/Test-BridgeSetup.ps1" />
+    <File Path="tests/scripts/Test-InstallerConfig.ps1" />
+    <File Path="tests/scripts/Test-InstallerWsl.sh" />
+    <File Path="tests/scripts/Test-PinentryForWindows.ps1" />
+    <File Path="tests/scripts/Test-ReleaseVersion.sh" />
     <Project Path="tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj" />
-    <Project Path="tests/PinentryForWindows.Relay.Tests/PinentryForWindows.Relay.Tests.csproj" />
-    <Project Path="tests/PinentryForWindows.Tests/PinentryForWindows.Tests.csproj" />
+    <Project Path="tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj" />
+    <Project Path="tests/PinentryForWindows.Windows.Tests/PinentryForWindows.Windows.Tests.csproj" />
   </Folder>
   <Folder Name="/Tools/">
     <File Path="tools/setup.ps1" />

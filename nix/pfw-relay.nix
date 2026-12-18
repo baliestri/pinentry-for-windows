@@ -12,23 +12,23 @@ buildDotnetModule {
   pname = "pfw-relay";
   inherit version src;
 
-  projectFile = "src/PinentryForWindows.Relay/PinentryForWindows.Relay.csproj";
+  projectFile = "src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj";
   nugetDeps = ./deps.json;
 
   dotnet-sdk = dotnetCorePackages.sdk_10_0;
   dotnet-runtime = dotnetCorePackages.runtime_10_0;
 
-  executables = [ "pfw-relay" ];
+  executables = [ "pfw" ];
 
   # systemd and gpg-agent must start this wrapper: the program inside it cannot find the .NET runtime by itself.
   makeWrapperArgs = [
     "--set"
     "PFW_RELAY_LAUNCHER"
-    "${placeholder "out"}/bin/pfw-relay"
+    "${placeholder "out"}/bin/pfw"
   ];
 
   postPatch = ''
-    rm -f src/PinentryForWindows.Relay/packages.lock.json
+    rm -f src/PinentryForWindows.Linux/packages.lock.json
   '';
 
   dotnetRestoreFlags = [
@@ -54,6 +54,6 @@ buildDotnetModule {
       "x86_64-linux"
       "aarch64-linux"
     ];
-    mainProgram = "pfw-relay";
+    mainProgram = "pfw";
   };
 }

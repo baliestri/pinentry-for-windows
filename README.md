@@ -520,11 +520,11 @@ Get-AuthenticodeSignature .\pfw-windows-x86_64.exe | Format-List Status, SignerC
 With the .NET 10 SDK, publish the Windows executable on Windows and the relay inside the WSL2 distribution:
 
 ```powershell
-dotnet publish src/PinentryForWindows/PinentryForWindows.csproj -c Release -r win-x64
+dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj -c Release -r win-x64
 ```
 
 ```bash
-dotnet publish src/PinentryForWindows.Relay/PinentryForWindows.Relay.csproj -c Release -r linux-x64
+dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj -c Release -r linux-x64
 ```
 
 The outputs are `pfw.exe` and `pfw-relay`. To use a local build, run `pfw configure` on Windows (or use the
