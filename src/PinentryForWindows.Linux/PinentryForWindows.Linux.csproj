@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>pfw</AssemblyName>
     <RootNamespace>PinentryForWindows.Linux</RootNamespace>
+    <VersionTagPrefix>v</VersionTagPrefix>
     <PublishAot>true</PublishAot>
     <PublishTrimmed>true</PublishTrimmed>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

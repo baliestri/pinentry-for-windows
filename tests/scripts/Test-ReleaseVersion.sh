@@ -51,7 +51,7 @@ expect_failure() {
 
 expect_failure '' "$candidate"
 expect_failure 'v2.1.0-beta' "$candidate"
-expect_failure $'v2.1.0\nVersionPrefix=99.0.0' "$candidate"
+expect_failure $'v2.1.0\nReleaseVersion=99.0.0' "$candidate"
 expect_failure 'v2.1.0' '0000000000000000000000000000000000000000'
 [[ -z "$(git tag --list)" ]]
 
@@ -70,27 +70,76 @@ set -a
 source "$root/github-env"
 set +a
 [[ "$RELEASE_VERSION" == 2.1.0 ]]
-[[ "$VersionPrefix" == 2.1.0 ]]
+[[ "$ReleaseVersion" == 2.1.0 ]]
 
-targets="$repo/src/PinentryForWindows.Windows/Directory.Build.targets"
+targets="$repo/build/Versioning.targets"
 if command -v cygpath > /dev/null 2>&1; then
   targets="$(cygpath -w "$targets")"
 fi
 
+write_fixture() {
+  local dir="$1" prefix="$2"
+  mkdir -p "$dir"
+  cat > "$dir/VersionFixture.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <VersionTagPrefix>$prefix</VersionTagPrefix>
+  </PropertyGroup>
+  <Import Project="$targets" />
+</Project>
+EOF
+  cat > "$dir/Program.cs" <<'EOF'
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+
+var assembly = Assembly.GetExecutingAssembly();
+var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+var sha = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static m => m.Key == "CommitSha").Value;
+Console.WriteLine($"{assembly.GetName().Version}|{FileVersionInfo.GetVersionInfo(assembly.Location).FileVersion}|{informational}|{sha}");
+EOF
+}
+
 check_version() {
-  if ! dotnet build VersionFixture.csproj -c Release --nologo "$@" > "$root/build.log" 2>&1; then
+  local dir="$1" expected="$2"
+  shift 2
+  if ! dotnet build "$dir/VersionFixture.csproj" -c Release --nologo "$@" > "$root/build.log" 2>&1; then
     cat "$root/build.log" >&2
     exit 1
   fi
   local actual
-  actual="$(dotnet bin/Release/net10.0/VersionFixture.dll | tr -d '\r')"
-  if [[ "$actual" != '2.1.0.0|2.1.0.0' ]]; then
-    echo "Wrong assembly/file version: $actual" >&2
+  actual="$(dotnet "$dir/bin/Release/net10.0/VersionFixture.dll" | tr -d '\r')"
+  if [[ ! "$actual" =~ $expected ]]; then
+    echo "Wrong version in $dir: $actual (expected /$expected/)" >&2
     exit 1
   fi
 }
 
-# The Windows app derives its version from Git; the relay uses SDK versioning.
-check_version "-p:VersionTargetsPath=$targets"
-check_version
+# Release build: the workflow environment supplies ReleaseVersion.
+write_fixture "$root/checkout/release" v
+check_version "$root/checkout/release" '^2\.1\.0\.0\|2\.1\.0\.0\|2\.1\.0\|[0-9a-f]{7,}$'
+
+# Local builds derive the version from the tag with the project's prefix and ignore other components.
+unset ReleaseVersion RELEASE_VERSION
+git -C "$root/source" tag tunnel/v1.4.0
+git -C "$root/source" commit --allow-empty -qm 'After both tags'
+write_fixture "$root/source/core" v
+check_version "$root/source/core" '^2\.0\.0\.0\|2\.0\.0\.0\|2\.0\.0\+2\.g[0-9a-f]{7,}\|[0-9a-f]{7,}$'
+write_fixture "$root/source/tunnel" tunnel/v
+check_version "$root/source/tunnel" '^1\.4\.0\.0\|1\.4\.0\.0\|1\.4\.0\+1\.g[0-9a-f]{7,}\|[0-9a-f]{7,}$'
+
+# Without a matching tag the build is a development build, never a guessed release.
+write_fixture "$root/source/other" other/v
+check_version "$root/source/other" '^0\.0\.0\.0\|0\.0\.0\.0\|0\.0\.0-dev\|[0-9a-f]{7,}$'
+
+# A malformed release version is rejected instead of being written into the binaries.
+if dotnet build "$root/source/core/VersionFixture.csproj" -c Release --nologo -p:ReleaseVersion=3.0 > "$root/build.log" 2>&1; then
+  echo 'Accepted ReleaseVersion that is not MAJOR.MINOR.PATCH.' >&2
+  exit 1
+fi
+grep -q 'ReleaseVersion must be MAJOR.MINOR.PATCH.' "$root/build.log"
+
 echo 'Release version regression checks passed.'

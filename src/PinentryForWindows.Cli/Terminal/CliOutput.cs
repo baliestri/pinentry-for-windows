@@ -55,11 +55,22 @@ public static class CliOutput {
     console.WriteLine();
   }
 
-  public static void WriteHeaderLine(IAnsiConsole console, ProductInfo product)
-    => console.MarkupLine(
-      $"[{ACCENT}]{Markup.Escape(ProductInfo.TITLE)}[/] [{COMMAND}]{Markup.Escape(product.DisplayVersion)}[/] " +
-      $"[dim]([/][{ARGUMENT}]{Markup.Escape(product.CommitSha)}[/] " +
-      $"[dim]{Markup.Escape(product.CommitDate)}, {Markup.Escape(ProductInfo.LICENSE)})[/]");
+  public static void WriteHeaderLine(IAnsiConsole console, ProductInfo product) {
+    var plain =
+      $"{ProductInfo.TITLE} {product.DisplayVersion} ({product.CommitSha} {product.CommitDate}, {ProductInfo.LICENSE})";
+    // Scripts read the header as one line, and a development version is long enough to wrap at 80 columns.
+    var width = console.Profile.Width;
+    console.Profile.Width = Math.Max(width, plain.Length);
+    try {
+      console.MarkupLine(
+        $"[{ACCENT}]{Markup.Escape(ProductInfo.TITLE)}[/] [{COMMAND}]{Markup.Escape(product.DisplayVersion)}[/] " +
+        $"[dim]([/][{ARGUMENT}]{Markup.Escape(product.CommitSha)}[/] " +
+        $"[dim]{Markup.Escape(product.CommitDate)}, {Markup.Escape(ProductInfo.LICENSE)})[/]");
+    }
+    finally {
+      console.Profile.Width = width;
+    }
+  }
 
   public static void WriteList(IAnsiConsole console, string heading, IReadOnlyList<(string Left, string Right)> rows) {
     console.MarkupLine($"[{ACCENT}]{Markup.Escape(heading)}[/]");

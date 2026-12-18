@@ -39,9 +39,7 @@ buildDotnetModule {
   dotnetFlags = [
     "-p:PublishAot=false"
     "-p:RestorePackagesWithLockFile=false"
-    "-p:Version=${version}"
-    "-p:AssemblyVersion=${version}.0"
-    "-p:FileVersion=${version}.0"
+    "-p:ReleaseVersion=${version}"
     "-p:CommitSha=${commitSha}"
     "-p:CommitDate=${commitDate}"
   ];

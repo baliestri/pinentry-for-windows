@@ -3,8 +3,10 @@
     <File Path=".editorconfig" />
     <File Path=".gitignore" />
     <File Path="CHANGELOG.md" />
+    <File Path="build/Versioning.targets" />
     <File Path="cliff.toml" />
     <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
     <File Path="Directory.Packages.props" />
     <File Path="LICENSE.md" />
     <File Path="README.md" />

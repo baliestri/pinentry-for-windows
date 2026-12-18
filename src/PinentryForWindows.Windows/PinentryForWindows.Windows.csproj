@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>pfw</AssemblyName>
     <RootNamespace>PinentryForWindows.Windows</RootNamespace>
+    <VersionTagPrefix>v</VersionTagPrefix>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <ApplicationManifest>Properties/app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

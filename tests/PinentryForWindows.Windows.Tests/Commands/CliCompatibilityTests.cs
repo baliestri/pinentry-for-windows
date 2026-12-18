@@ -110,7 +110,7 @@ public sealed class CliCompatibilityTests {
       var result = await RunAsync(directory, "--version");
       Assert.Equal(0, result.ExitCode);
       Assert.Matches(
-        @"\APinentry for Windows v\d+\.\d+\.\d+ \([0-9a-f]+ (\d{4}-\d{2}-\d{2}|unknown), zlib/libpng License\)\r?\n\z",
+        @"\APinentry for Windows v\d+\.\d+\.\d+(\+\d+\.g[0-9a-f]+|-dev)? \([0-9a-f]+ (\d{4}-\d{2}-\d{2}|unknown), zlib/libpng License\)\r?\n\z",
         result.StdOut);
       Assert.Empty(result.StdErr);
     }

@@ -25,6 +25,5 @@ if [[ "$(git rev-parse HEAD)" != "$candidate" ]] ||
   exit 1
 fi
 
-# MSBuild imports VersionPrefix from the environment for every project, including
-# the relay. The Windows project additionally derives its Git metadata from the tag.
-printf 'RELEASE_VERSION=%s\nVersionPrefix=%s\n' "${tag#v}" "${tag#v}"
+# MSBuild imports ReleaseVersion from the environment; build/Versioning.targets turns it into the assembly versions.
+printf 'RELEASE_VERSION=%s\nReleaseVersion=%s\n' "${tag#v}" "${tag#v}"

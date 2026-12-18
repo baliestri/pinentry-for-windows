@@ -45,6 +45,19 @@ public sealed class CommandRegistryTests {
   }
 
   [Fact]
+  public async Task Version_keeps_a_long_development_version_on_one_line() {
+    var output = new StringWriter();
+    var product = new ProductInfo("pfw", "Native GnuPG pinentry", "12.34.56+789.gabcdef0123", "abcdef0123",
+      "2026-12-18");
+    var registry = new CommandRegistry(product, output, new StringWriter());
+
+    Assert.Equal(0, await registry.RunAsync(["--version"], TestContext.Current.CancellationToken));
+    Assert.Equal(
+      "Pinentry for Windows v12.34.56+789.gabcdef0123 (abcdef0123 2026-12-18, zlib/libpng License)",
+      output.ToString().Trim());
+  }
+
+  [Fact]
   public async Task Help_lists_commands_grouped_core_before_platform() {
     var output = new StringWriter();
     var registry = new CommandRegistry(Product, output, new StringWriter())

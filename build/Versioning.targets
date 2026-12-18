@@ -1,0 +1,71 @@
+<Project>
+  <!--
+    Version from Git, without a version written anywhere in the repository.
+    Projects set VersionTagPrefix (v for pfw, tunnel/v for the tunnel module). The release workflow sets
+    ReleaseVersion. Without a matching tag the build is 0.0.0-dev.
+  -->
+  <PropertyGroup>
+    <!-- The informational version is shown as the product version; the commit is reported separately. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <Target Name="PfwResolveVersion" BeforeTargets="BeforeBuild;GetAssemblyAttributes;GenerateNuspec"
+          Condition="'$(VersionTagPrefix)' != ''">
+    <Error
+      Condition="'$(ReleaseVersion)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ReleaseVersion)', '^\d+\.\d+\.\d+$'))"
+      Text="ReleaseVersion must be MAJOR.MINOR.PATCH." />
+
+    <Exec Command="git describe --tags --long --match &quot;$(VersionTagPrefix)[0-9]*&quot;"
+          Condition="'$(ReleaseVersion)' == ''" ConsoleToMSBuild="true" IgnoreExitCode="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" EchoOff="true"
+          WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_PfwDescribe" />
+    </Exec>
+    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" EchoOff="true"
+          WorkingDirectory="$(MSBuildProjectDirectory)" Condition="'$(CommitSha)' == ''">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_PfwSha" />
+    </Exec>
+    <Exec Command="git show -s --date=short HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" EchoOff="true"
+          WorkingDirectory="$(MSBuildProjectDirectory)" Condition="'$(CommitDate)' == ''">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_PfwShow" />
+    </Exec>
+
+    <PropertyGroup>
+      <_PfwPattern>^$([System.Text.RegularExpressions.Regex]::Escape('$(VersionTagPrefix)'))(\d+\.\d+\.\d+)-(\d+)-g([0-9a-f]+)$</_PfwPattern>
+      <_PfwMatched>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PfwDescribe)', '$(_PfwPattern)'))</_PfwMatched>
+      <_PfwTagVersion Condition="'$(_PfwMatched)' == 'True'">$([System.Text.RegularExpressions.Regex]::Match('$(_PfwDescribe)', '$(_PfwPattern)').Groups[1].Value)</_PfwTagVersion>
+      <_PfwCommits Condition="'$(_PfwMatched)' == 'True'">$([System.Text.RegularExpressions.Regex]::Match('$(_PfwDescribe)', '$(_PfwPattern)').Groups[2].Value)</_PfwCommits>
+      <_PfwDescribeSha Condition="'$(_PfwMatched)' == 'True'">$([System.Text.RegularExpressions.Regex]::Match('$(_PfwDescribe)', '$(_PfwPattern)').Groups[3].Value)</_PfwDescribeSha>
+
+      <_PfwNumeric Condition="'$(ReleaseVersion)' != ''">$(ReleaseVersion)</_PfwNumeric>
+      <_PfwNumeric Condition="'$(_PfwNumeric)' == '' and '$(_PfwMatched)' == 'True'">$(_PfwTagVersion)</_PfwNumeric>
+      <_PfwNumeric Condition="'$(_PfwNumeric)' == ''">0.0.0</_PfwNumeric>
+
+      <_PfwInformational Condition="'$(ReleaseVersion)' != ''">$(ReleaseVersion)</_PfwInformational>
+      <_PfwOnTag Condition="'$(_PfwMatched)' == 'True' and '$(_PfwCommits)' == '0'">True</_PfwOnTag>
+      <_PfwInformational Condition="'$(_PfwInformational)' == '' and '$(_PfwOnTag)' == 'True'">$(_PfwTagVersion)</_PfwInformational>
+      <_PfwInformational Condition="'$(_PfwInformational)' == '' and '$(_PfwMatched)' == 'True'">$(_PfwTagVersion)+$(_PfwCommits).g$(_PfwDescribeSha)</_PfwInformational>
+      <_PfwInformational Condition="'$(_PfwInformational)' == ''">0.0.0-dev</_PfwInformational>
+
+      <!-- Git writes errors to the same output when there is no repository; only a well-formed value is kept. -->
+      <_PfwShaValid>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PfwSha)', '^[0-9a-f]{7,40}$'))</_PfwShaValid>
+      <CommitSha Condition="'$(CommitSha)' == '' and '$(_PfwShaValid)' == 'True'">$(_PfwSha)</CommitSha>
+      <CommitSha Condition="'$(CommitSha)' == ''">0000000</CommitSha>
+      <CommitDate Condition="'$(CommitDate)' == ''">$([System.Text.RegularExpressions.Regex]::Match('$(_PfwShow)', 'Date:\s+(\d{4}-\d{2}-\d{2})').Groups[1].Value)</CommitDate>
+      <CommitDate Condition="'$(CommitDate)' == ''">unknown</CommitDate>
+
+      <Version>$(_PfwNumeric)</Version>
+      <AssemblyVersion>$(_PfwNumeric).0</AssemblyVersion>
+      <FileVersion>$(_PfwNumeric).0</FileVersion>
+      <InformationalVersion>$(_PfwInformational)</InformationalVersion>
+      <PackageVersion>$(_PfwInformational)</PackageVersion>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <AssemblyMetadata Include="CommitSha" Value="$(CommitSha)" />
+      <AssemblyMetadata Include="CommitDate" Value="$(CommitDate)" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -18,7 +18,7 @@ public sealed class VersionCommandTests {
     var (exitCode, stdout, stderr) = await RunRelayAsync("--version");
     Assert.Equal(0, exitCode);
     Assert.Matches(
-      @"\APinentry for Windows v\d+\.\d+\.\d+ \([0-9a-f]+ (\d{4}-\d{2}-\d{2}|unknown), zlib/libpng License\)\n\z",
+      @"\APinentry for Windows v\d+\.\d+\.\d+(\+\d+\.g[0-9a-f]+|-dev)? \([0-9a-f]+ (\d{4}-\d{2}-\d{2}|unknown), zlib/libpng License\)\n\z",
       stdout);
     Assert.Empty(stderr);
   }
