@@ -23,13 +23,47 @@ public sealed class PinentryDiagnosticsTests {
     Assert.NotNull(check.FixDescription);
   }
 
+  [Fact]
+  public void Current_autostart_is_accepted() {
+    var command = BrokerProcessManager.FormatAutostartCommand(_executable, BROKER_DIRECTORY);
+    var check = PinentryDiagnostics.AutostartCheck(command, _executable);
+    Assert.Equal(PinentryDiagnostics.DoctorSeverity.Ok, check.Severity);
+    Assert.Null(check.FixAsync);
+  }
+
   [Theory]
-  [InlineData(false)]
-  [InlineData(true)]
-  public void Current_autostart_is_accepted(bool enableGpgAgent) {
-    var command = BrokerProcessManager.FormatAutostartCommand(_executable, BROKER_DIRECTORY,
-      new BrokerOptions(enableGpgAgent));
-    Assert.Null(PinentryDiagnostics.AutostartCheck(command, _executable).Code);
+  [InlineData(" --enable-gpg-agent")]
+  [InlineData(" --enable-gpg-agent --gpg-extra-socket \"C:\\GnuPG\\S.gpg-agent.extra\"")]
+  [InlineData(" --enable-ssh-agent --ssh-agent-pipe \"openssh-ssh-agent\"")]
+  public void Autostart_with_2x_forwarding_options_is_reported_with_a_fix(string options) {
+    var command = BrokerProcessManager.FormatAutostartCommand(_executable, BROKER_DIRECTORY) + options;
+    var check = PinentryDiagnostics.AutostartCheck(command, _executable);
+    Assert.Equal(PinentryDiagnostics.DoctorSeverity.Warn, check.Severity);
+    Assert.Equal("the broker autostart entry still has forwarding options from 2.x", check.Details);
+    Assert.NotNull(check.FixAsync);
+  }
+
+  [Fact]
+  public void Forwarding_options_of_another_executable_are_left_alone() {
+    // That executable may be a 2.x release that still forwards the agents.
+    var command = BrokerProcessManager.FormatAutostartCommand(_executable, BROKER_DIRECTORY) + " --enable-ssh-agent";
+    var check = PinentryDiagnostics.AutostartCheck(command, @"C:\Other\pfw.exe");
+    Assert.Equal(PinentryDiagnostics.DoctorSeverity.Ok, check.Severity);
+  }
+
+  [Fact]
+  public void Pairings_of_removed_distributions_are_reported() {
+    var expiry = DateTime.UtcNow.AddDays(100);
+    PairedClient[] clients = [
+      new("aa", "wsl:Ubuntu", expiry, []),
+      new("bb", "wsl:archlinux", expiry, []),
+      new("cc", "custom", expiry, [])
+    ];
+
+    var check = Assert.Single(PinentryDiagnostics.MissingDistributionChecks(clients, ["ubuntu", "Debian"]));
+    Assert.Equal(PinentryDiagnostics.DoctorSeverity.Warn, check.Severity);
+    Assert.Equal("distribution archlinux is not installed; remove its pairing with: pfw client remove wsl:archlinux",
+      check.Details);
   }
 
   [Fact]

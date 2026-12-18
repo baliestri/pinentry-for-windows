@@ -7,7 +7,6 @@ using Microsoft.Win32;
 using PinentryForWindows.Cli.Commands;
 using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Contracts.Protocols;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
 using Spectre.Console;
@@ -131,7 +130,11 @@ internal static class PinentryDiagnostics {
         return Task.CompletedTask;
       });
 
-    AddClientChecks(checks, clients, brokerDir);
+    AddClientChecks(checks, clients);
+    if (clients.Count > 0 &&
+        await WslDistributions.ListAsync(ct).ConfigureAwait(false) is { } installed) {
+      checks.AddRange(MissingDistributionChecks(clients, installed));
+    }
 
     var hyperVRegistered = IsHyperVServiceRegistered();
     checks.Add(new DoctorCheck("WSL2 BRIDGE", "hyper-v service",
@@ -148,67 +151,28 @@ internal static class PinentryDiagnostics {
         $"{last.TimeUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}: " +
         ErrorCatalog.Get(last.Code).Title, Code: last.Code));
     }
+  }
 
-    if (clients.Any(static client => HasGrant(client, KnownProtocols.GPG_AGENT_EXTRA))) {
-      var extraSocket = await GnuPgConfigManager.TryResolveExtraSocketPathAsync(ct).ConfigureAwait(false);
-      checks.Add(new DoctorCheck("WSL2 BRIDGE", "S.gpg-agent.extra",
-        extraSocket is not null ? DoctorSeverity.Ok : DoctorSeverity.Warn,
-        extraSocket ?? "could not resolve agent-extra-socket via gpgconf",
-        Code: extraSocket is null ? ErrorCode.GpgConfFailed : null));
-    }
-
-    if (clients.Any(static client => HasGrant(client, KnownProtocols.SSH_AGENT))) {
-      checks.Add(SshPipeCheck(SshAgentConnector.DEFAULT_PIPE));
+  private static void AddClientChecks(List<DoctorCheck> checks, IReadOnlyList<PairedClient> clients) {
+    foreach (var client in clients) {
+      var grants = client.Grants.Count == 0 ? "none" : string.Join(", ", client.Grants);
+      AddCertificateCheck(checks, $"client {client.Origin}", client.Expiry, ErrorCode.RelayCertificateExpired,
+        detailSuffix: $"; grants: {grants}");
     }
   }
 
-  private static bool HasGrant(PairedClient client, string alpn)
-    => client.Grants.Contains(alpn, StringComparer.Ordinal);
-
-  internal static DoctorCheck SshPipeCheck(string pipeName)
-    => SshAgentConnector.PipeExists(pipeName)
-      ? new DoctorCheck("WSL2 BRIDGE", "ssh-agent pipe", DoctorSeverity.Ok, $"{pipeName} is available")
-      : new DoctorCheck("WSL2 BRIDGE", "ssh-agent pipe", DoctorSeverity.Warn,
-        $"{pipeName} was not found; with GnuPG, set enable-win32-openssh-support in gpg-agent.conf",
-        Code: ErrorCode.SshAgentUnavailable);
-
-  private static void AddClientChecks(List<DoctorCheck> checks, IReadOnlyList<PairedClient> clients,
-    string brokerDir) {
-    var brokerRunning = BrokerProcessManager.TryGetRunning(brokerDir, out var running);
-    var agentEnabled = brokerRunning && running.EnableGpgAgent;
-    var sshEnabled = brokerRunning && running.EnableSshAgent;
-    if (brokerRunning &&
-        !agentEnabled &&
-        clients.Any(static client => HasGrant(client, KnownProtocols.GPG_AGENT_EXTRA))) {
-      checks.Add(new DoctorCheck("WSL2 BRIDGE", "gpg-agent forwarding", DoctorSeverity.Warn,
-        "off, but a client is approved for it; run pfw broker stop, then pfw broker start --enable-gpg-agent " +
-        "(for sign-in: pfw broker autostart enable --enable-gpg-agent)",
-        Code: ErrorCode.AgentForwardingDisabled));
-    }
-
-    if (brokerRunning &&
-        !sshEnabled &&
-        clients.Any(static client => HasGrant(client, KnownProtocols.SSH_AGENT))) {
-      checks.Add(new DoctorCheck("WSL2 BRIDGE", "ssh-agent forwarding", DoctorSeverity.Warn,
-        "off, but a client is approved for it; restart the broker with --enable-ssh-agent " +
-        "(for sign-in: add it to pfw broker autostart enable)",
-        Code: ErrorCode.SshForwardingDisabled));
-    }
-
+  /// <summary>Pairings whose <c>wsl:</c> distribution is no longer registered in WSL.</summary>
+  internal static IEnumerable<DoctorCheck> MissingDistributionChecks(IReadOnlyList<PairedClient> clients,
+    IReadOnlyList<string> installed) {
     foreach (var client in clients) {
-      var origin = client.Origin;
-      var suffix = client.Grants.Count == 0 ? string.Empty : $" ({string.Join(", ", client.Grants)})";
-      AddCertificateCheck(checks, $"client {origin}{suffix}", client.Expiry, ErrorCode.RelayCertificateExpired);
-      if (agentEnabled && !HasGrant(client, KnownProtocols.GPG_AGENT_EXTRA)) {
-        checks.Add(new DoctorCheck("WSL2 BRIDGE", $"gpg-agent {origin}", DoctorSeverity.Info,
-          $"pinentry only; to also allow gpg-agent: pfw client grant {origin} {KnownProtocols.GPG_AGENT_EXTRA}",
-          Code: ErrorCode.ClientRejectedNoAgentAccess));
+      if (!client.Origin.StartsWith("wsl:", StringComparison.Ordinal)) {
+        continue;
       }
 
-      if (sshEnabled && !HasGrant(client, KnownProtocols.SSH_AGENT)) {
-        checks.Add(new DoctorCheck("WSL2 BRIDGE", $"ssh-agent {origin}", DoctorSeverity.Info,
-          $"cannot use the Windows SSH keys; to allow it: pfw client grant {origin} {KnownProtocols.SSH_AGENT}",
-          Code: ErrorCode.ClientRejectedNoSshAccess));
+      var name = client.Origin["wsl:".Length..];
+      if (!installed.Contains(name, StringComparer.OrdinalIgnoreCase)) {
+        yield return new DoctorCheck("WSL2 BRIDGE", $"client {client.Origin}", DoctorSeverity.Warn,
+          $"distribution {name} is not installed; remove its pairing with: pfw client remove {client.Origin}");
       }
     }
   }
@@ -216,7 +180,7 @@ internal static class PinentryDiagnostics {
   private static void AddBrokerProcessAndAutostartChecks(List<DoctorCheck> checks, string brokerDir) {
     if (BrokerProcessManager.TryGetRunning(brokerDir, out var running)) {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "broker process", DoctorSeverity.Ok,
-        $"running ({running.Describe()})"));
+        $"running ({running})"));
     }
     else if (BrokerProcessManager.HasStalePidFile(brokerDir)) {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "broker process", DoctorSeverity.Warn,
@@ -248,13 +212,30 @@ internal static class PinentryDiagnostics {
         "Update HKCU broker autostart entry to the current command",
         _ =>
         {
-          BrokerProcessManager.EnableAutostart(legacyDirectory, new BrokerOptions());
+          BrokerProcessManager.EnableAutostart(legacyDirectory);
           return Task.CompletedTask;
         }, ErrorCode.AutostartEntryInvalid);
     }
 
     var exePath = ExtractQuotedPrefix(autostart);
     var valid = exePath is not null && File.Exists(exePath);
+    // Only this executable's entry is rewritten: another one may be a 2.x release that still forwards agents.
+    if (valid &&
+        currentExecutable is not null &&
+        string.Equals(exePath, currentExecutable, StringComparison.OrdinalIgnoreCase) &&
+        BrokerCommand.HasLegacyFlags(autostart)) {
+      var directory = BrokerProcessManager.AutostartDirectory(autostart, currentExecutable) ??
+                      BrokerProcessManager.DefaultBrokerDirectory;
+      return new DoctorCheck("WSL2 BRIDGE", "autostart", DoctorSeverity.Warn,
+        "the broker autostart entry still has forwarding options from 2.x",
+        "Rewrite HKCU broker autostart entry without the forwarding options",
+        _ =>
+        {
+          BrokerProcessManager.EnableAutostart(directory);
+          return Task.CompletedTask;
+        });
+    }
+
     Func<CancellationToken, Task>? fixAutostart = valid
       ? null
       : static _ =>
@@ -269,18 +250,19 @@ internal static class PinentryDiagnostics {
   }
 
   private static void AddCertificateCheck(List<DoctorCheck> checks, string name, DateTime expiry,
-    ErrorCode expiredCode, string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null) {
+    ErrorCode expiredCode, string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null,
+    string detailSuffix = "") {
     var now = DateTime.UtcNow;
     var date = expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     if (CertificateLifetime.IsExpired(expiry, now)) {
-      checks.Add(new DoctorCheck("WSL2 BRIDGE", name, DoctorSeverity.Fail, $"expired on {date}",
+      checks.Add(new DoctorCheck("WSL2 BRIDGE", name, DoctorSeverity.Fail, $"expired on {date}{detailSuffix}",
         expiredFixDescription, expiredFix, expiredCode));
     }
     else if (CertificateLifetime.IsExpiringSoon(expiry, now)) {
-      checks.Add(new DoctorCheck("WSL2 BRIDGE", name, DoctorSeverity.Warn, $"expires on {date}"));
+      checks.Add(new DoctorCheck("WSL2 BRIDGE", name, DoctorSeverity.Warn, $"expires on {date}{detailSuffix}"));
     }
     else {
-      checks.Add(new DoctorCheck("WSL2 BRIDGE", name, DoctorSeverity.Ok, $"valid until {date}"));
+      checks.Add(new DoctorCheck("WSL2 BRIDGE", name, DoctorSeverity.Ok, $"valid until {date}{detailSuffix}"));
     }
   }
 

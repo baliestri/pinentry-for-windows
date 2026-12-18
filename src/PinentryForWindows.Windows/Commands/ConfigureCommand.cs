@@ -23,8 +23,6 @@ internal sealed class ConfigureCommand : ICliCommand {
       ($"[{COMMAND}]--undo[/]", "Restore/remove gpg-agent.conf (with --clear-cache / --reset-broker)"),
       ($"[{COMMAND}]--distro[/] [{ARGUMENT}]<NAME>[/]", "WSL distribution name when pairing"),
       ($"[{COMMAND}]--relay-cert[/] [{ARGUMENT}]<PATH>[/]", "Path to the WSL relay client.cer"),
-      ($"[{COMMAND}]--enable-gpg-agent[/]", "Approve and enable S.gpg-agent.extra forwarding"),
-      ($"[{COMMAND}]--enable-ssh-agent[/]", "Approve and enable use of the Windows SSH keys"),
       ($"[{COMMAND}]--autostart[/]", "Enable HKCU sign-in autostart for the broker"),
       ($"[{COMMAND}]--start[/]", "Start the background broker immediately"),
       ($"[{COMMAND}]--no-restart-agent[/]", "Skip restarting gpg-agent"),

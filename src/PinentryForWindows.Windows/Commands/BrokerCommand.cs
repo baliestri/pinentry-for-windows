@@ -14,6 +14,13 @@ using static PinentryForWindows.Cli.Terminal.CliTheme;
 namespace PinentryForWindows.Windows.Commands;
 
 internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
+  private const string LEGACY_NOTICE =
+    "pfw broker: ignoring gpg-agent and SSH forwarding options; forwarding moved to the tunnel module. " +
+    "Run 'pfw doctor --fix' to update the autostart entry.";
+
+  private readonly static string[] _legacySwitches = ["--enable-gpg-agent", "--enable-ssh-agent"];
+  private readonly static string[] _legacyValues = ["--gpg-extra-socket", "--ssh-agent-pipe"];
+
   public string Name => "broker";
   public string Summary => "Manage the Windows WSL2 broker and autostart";
   public CommandGroup Group => CommandGroup.Platform;
@@ -26,19 +33,13 @@ internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
       ($"[{COMMAND}]init[/] [{ARGUMENT}][[<DIR>]][/]", "Create or load the Windows broker identity"),
       ($"[{COMMAND}]renew[/] [{ARGUMENT}][[<DIR>]][/]", "Renew the broker certificate while keeping paired clients"),
       ($"[{COMMAND}]reset[/] [{ARGUMENT}][[<DIR>]][/]", "Remove local broker identity and paired clients"),
-      ($"[{COMMAND}]run[/] [{ARGUMENT}][[<DIR>]] [[OPTIONS]][/]", "Run the broker in the foreground"),
-      ($"[{COMMAND}]start[/] [{ARGUMENT}][[<DIR>]] [[OPTIONS]][/]", "Start the broker hidden in the background"),
+      ($"[{COMMAND}]run[/] [{ARGUMENT}][[<DIR>]][/]", "Run the broker in the foreground"),
+      ($"[{COMMAND}]start[/] [{ARGUMENT}][[<DIR>]][/]", "Start the broker hidden in the background"),
       ($"[{COMMAND}]stop[/] [{ARGUMENT}][[<DIR>]][/]", "Stop the background broker"),
       ($"[{COMMAND}]status[/] [{ARGUMENT}][[<DIR>]][/]", "Check if the background broker is running"),
-      ($"[{COMMAND}]autostart enable[/] [{ARGUMENT}][[<DIR>]] [[OPTIONS]][/]", "Enable HKCU sign-in autostart"),
+      ($"[{COMMAND}]autostart enable[/] [{ARGUMENT}][[<DIR>]][/]", "Enable HKCU sign-in autostart"),
       ($"[{COMMAND}]autostart disable[/]", "Remove HKCU sign-in autostart"),
       ($"[{COMMAND}]vm-id[/] [{ARGUMENT}]<DISTRO>[/]", "Print the running WSL2 VM ID for a distribution")
-    ]);
-    CliOutput.WriteList(console, "Options for run, start and autostart enable:", [
-      ($"[{COMMAND}]--enable-gpg-agent[/]", "Forward S.gpg-agent.extra to clients granted pfw-gpg-agent-extra/1"),
-      ($"[{COMMAND}]--gpg-extra-socket[/] [{ARGUMENT}]<PATH>[/]", "Override the S.gpg-agent.extra socket file"),
-      ($"[{COMMAND}]--enable-ssh-agent[/]", "Let clients granted pfw-ssh-agent/1 use the Windows SSH keys"),
-      ($"[{COMMAND}]--ssh-agent-pipe[/] [{ARGUMENT}]<NAME>[/]", "Override the SSH agent pipe (openssh-ssh-agent)")
     ]);
   }
 
@@ -72,10 +73,12 @@ internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
         Console.WriteLine("Broker pairing material removed.");
         return 0;
       }
-      case ["run", ..] when TryParseBrokerInvocation(args[1..], out var runDir, out var runOptions):
-        return await RunHostAsync(runDir, runOptions, ct).ConfigureAwait(false);
-      case ["start", ..] when TryParseBrokerInvocation(args[1..], out var startDir, out var startOptions):
-        return await BrokerProcessManager.StartAsync(startDir, startOptions, ct).ConfigureAwait(false);
+      case ["run", ..] when TryParseInvocation(args[1..], out var runDir, out var runIgnored):
+        ReportIgnoredLegacy(runIgnored);
+        return await RunHostAsync(runDir, ct).ConfigureAwait(false);
+      case ["start", ..] when TryParseInvocation(args[1..], out var startDir, out var startIgnored):
+        ReportIgnoredLegacy(startIgnored);
+        return await BrokerProcessManager.StartAsync(startDir, ct).ConfigureAwait(false);
       case ["stop"]:
         return BrokerProcessManager.Stop(BrokerProcessManager.DefaultBrokerDirectory);
       case ["stop", var stopDir] when !stopDir.StartsWith("--", StringComparison.Ordinal):
@@ -85,8 +88,9 @@ internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
       case ["status", var statusDir] when !statusDir.StartsWith("--", StringComparison.Ordinal):
         return BrokerProcessManager.Status(statusDir);
       case ["autostart", "enable", ..]
-        when TryParseBrokerInvocation(args[2..], out var autoDir, out var autoOptions):
-        return BrokerProcessManager.EnableAutostart(autoDir, autoOptions);
+        when TryParseInvocation(args[2..], out var autoDir, out var autoIgnored):
+        ReportIgnoredLegacy(autoIgnored);
+        return BrokerProcessManager.EnableAutostart(autoDir);
       case ["autostart", "disable"]:
         return BrokerProcessManager.DisableAutostart();
       case ["vm-id", var distribution]:
@@ -101,8 +105,12 @@ internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
     }
   }
 
-  internal static bool TryParseBrokerInvocation(string[] tail, out string brokerDirectory, out BrokerOptions options) {
-    options = new BrokerOptions();
+  /// <summary>
+  ///   Parses <c>[DIR]</c>. Forwarding options written by 2.x autostart entries are accepted and ignored, so a sign-in
+  ///   after the upgrade still starts the broker.
+  /// </summary>
+  internal static bool TryParseInvocation(string[] tail, out string brokerDirectory, out bool ignoredLegacy) {
+    ignoredLegacy = false;
     var index = 0;
     if (tail.Length > 0 &&
         !tail[0].StartsWith("--", StringComparison.Ordinal)) {
@@ -113,35 +121,42 @@ internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
       brokerDirectory = BrokerProcessManager.DefaultBrokerDirectory;
     }
 
-    for (var i = index; i < tail.Length; i++)
-      switch (tail[i]) {
-        case "--enable-gpg-agent":
-          options = options with { EnableGpgAgent = true };
-          break;
-        case "--gpg-extra-socket" when i + 1 < tail.Length && !string.IsNullOrWhiteSpace(tail[i + 1]):
-          options = options with { GpgExtraSocketPath = tail[++i] };
-          break;
-        case "--enable-ssh-agent":
-          options = options with { EnableSshAgent = true };
-          break;
-        case "--ssh-agent-pipe"
-          when i + 1 < tail.Length && SshAgentConnector.TryNormalizePipe(tail[i + 1], out var pipeName):
-          options = options with { SshAgentPipe = pipeName };
-          i++;
-          break;
-        default:
-          return false;
+    for (var i = index; i < tail.Length; i++) {
+      if (_legacySwitches.Contains(tail[i], StringComparer.Ordinal)) {
+        ignoredLegacy = true;
+        continue;
       }
 
-    return (options.GpgExtraSocketPath is null || options.EnableGpgAgent) &&
-           (options.SshAgentPipe is null || options.EnableSshAgent);
+      if (_legacyValues.Contains(tail[i], StringComparer.Ordinal) &&
+          i + 1 < tail.Length &&
+          !string.IsNullOrWhiteSpace(tail[i + 1])) {
+        ignoredLegacy = true;
+        i++;
+        continue;
+      }
+
+      return false;
+    }
+
+    return true;
   }
 
-  private async Task<int> RunHostAsync(string directory, BrokerOptions options, CancellationToken ct) {
+  /// <summary>Whether an autostart command still carries forwarding options written by 2.x.</summary>
+  internal static bool HasLegacyFlags(string autostartCommand)
+    => _legacySwitches.Concat(_legacyValues)
+      .Any(flag => autostartCommand.Contains(flag, StringComparison.Ordinal));
+
+  private static void ReportIgnoredLegacy(bool ignored) {
+    if (ignored) {
+      Console.Error.WriteLine(LEGACY_NOTICE);
+    }
+  }
+
+  private async Task<int> RunHostAsync(string directory, CancellationToken ct) {
     VerboseLog.Write(VerboseEvent.BrokerStarted);
     var errorLog = new BrokerErrorLog(directory);
     var host = new BrokerHost(new BrokerIdentity(directory), new UiCoordinator(ReportAndLog),
-      PinentryPaths.CreateCache(ReportAndLog), product.Version, options, errorLog);
+      PinentryPaths.CreateCache(ReportAndLog), product.Version, errorLog);
     try { await host.RunAsync(ct).ConfigureAwait(false); }
     catch (Exception error) when (error is not OperationCanceledException) {
       errorLog.Write(ErrorReporter.Classify(error));
@@ -156,23 +171,9 @@ internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
     }
   }
 
-  private static void ReportUsage(string[] tail) {
-    if (tail.Contains("--gpg-extra-socket", StringComparer.Ordinal) &&
-        !tail.Contains("--enable-gpg-agent", StringComparer.Ordinal)) {
-      ErrorReporter.Report(ErrorCode.InvalidOption, "--gpg-extra-socket requires --enable-gpg-agent",
-        "pfw broker --help");
-      return;
-    }
-
-    if (tail.Contains("--ssh-agent-pipe", StringComparer.Ordinal)) {
-      ErrorReporter.Report(ErrorCode.InvalidOption,
-        "--ssh-agent-pipe requires --enable-ssh-agent and the name of a local pipe", "pfw broker --help");
-      return;
-    }
-
-    ErrorReporter.Report(
+  private static void ReportUsage(string[] tail)
+    => ErrorReporter.Report(
       tail is ["init" or "renew" or "reset" or "run" or "start" or "stop" or "status" or "autostart" or "vm-id", ..]
         ? ErrorCode.InvalidOption
         : ErrorCode.UnknownCommand, fix: "pfw broker --help");
-  }
 }

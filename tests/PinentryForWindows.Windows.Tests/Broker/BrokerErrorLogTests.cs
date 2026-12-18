@@ -19,14 +19,14 @@ public sealed class BrokerErrorLogTests : IDisposable {
     var log = new BrokerErrorLog(_directory);
     Assert.Null(log.ReadLast());
     log.Write(ErrorCode.BrokerSessionFailed);
-    log.Write(ErrorCode.ClientRejectedNoAgentAccess);
+    log.Write(ErrorCode.ClientRejectedNotPaired);
 
     var lines = File.ReadAllLines(CurrentPath);
     Assert.Equal(2, lines.Length);
-    var title = ErrorCatalog.Get(ErrorCode.ClientRejectedNoAgentAccess).Title;
-    Assert.EndsWith($"Z PFW405 {title}", lines[1], StringComparison.Ordinal);
+    var title = ErrorCatalog.Get(ErrorCode.ClientRejectedNotPaired).Title;
+    Assert.EndsWith($"Z PFW404 {title}", lines[1], StringComparison.Ordinal);
     var last = Assert.NotNull(log.ReadLast());
-    Assert.Equal(ErrorCode.ClientRejectedNoAgentAccess, last.Code);
+    Assert.Equal(ErrorCode.ClientRejectedNotPaired, last.Code);
     Assert.InRange(last.TimeUtc, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddSeconds(1));
   }
 

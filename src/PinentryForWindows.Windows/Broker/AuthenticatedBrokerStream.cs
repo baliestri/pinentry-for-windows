@@ -5,12 +5,7 @@ using System.Net.Security;
 
 namespace PinentryForWindows.Windows.Broker;
 
-internal sealed class AuthenticatedBrokerStream(SslStream stream, string origin, BrokerChannel channel)
-  : IAsyncDisposable {
-  public SslStream Stream { get; } = stream;
-  public string Origin { get; } = origin;
-  public BrokerChannel Channel { get; } = channel;
-
+internal sealed record AuthenticatedBrokerStream(SslStream Stream, string Origin) : IAsyncDisposable {
   public ValueTask DisposeAsync()
     => Stream.DisposeAsync();
 }

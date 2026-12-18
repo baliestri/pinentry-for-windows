@@ -4,7 +4,6 @@
 using Microsoft.Win32;
 using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
-using PinentryForWindows.Contracts.Protocols;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
 using Spectre.Console;
@@ -89,32 +88,21 @@ internal static class ConfigureWorkflow {
         !string.IsNullOrWhiteSpace(options.Distribution)) {
       identity.ApproveClient(options.RelayCertificatePath, $"wsl:{options.Distribution}");
       AnsiConsole.MarkupLine($"[green]Paired WSL client:[/] wsl:{Markup.Escape(options.Distribution)}");
-      var clients = identity.Clients;
-      if (options.EnableGpgAgent) {
-        clients.Grant(clients.Resolve(options.RelayCertificatePath), KnownProtocols.GPG_AGENT_EXTRA);
-        AnsiConsole.MarkupLine("[green]Approved S.gpg-agent.extra forwarding for client.[/]");
-      }
-
-      if (options.EnableSshAgent) {
-        clients.Grant(clients.Resolve(options.RelayCertificatePath), KnownProtocols.SSH_AGENT);
-        AnsiConsole.MarkupLine("[green]Approved use of the Windows SSH keys for client.[/]");
-      }
     }
 
-    var brokerOptions = new BrokerOptions(options.EnableGpgAgent, EnableSshAgent: options.EnableSshAgent);
     var enableAutostart = options.Autostart ||
                           CliOutput.IsInteractive &&
                           CliOutput.Confirm("Enable background broker autostart at Windows sign-in?", true,
                             options.AssumeYes);
     if (enableAutostart) {
-      _ = BrokerProcessManager.EnableAutostart(brokerDir, brokerOptions);
+      _ = BrokerProcessManager.EnableAutostart(brokerDir);
     }
 
     var startNow = options.StartNow ||
                    CliOutput.IsInteractive &&
                    CliOutput.Confirm("Start the background broker now?", true, options.AssumeYes);
     if (startNow) {
-      _ = await BrokerProcessManager.StartAsync(brokerDir, brokerOptions, ct).ConfigureAwait(false);
+      _ = await BrokerProcessManager.StartAsync(brokerDir, ct).ConfigureAwait(false);
     }
   }
 
@@ -177,8 +165,6 @@ internal static class ConfigureWorkflow {
         case "--undo": options = options with { Undo = true }; break;
         case "--print-only": options = options with { PrintOnly = true }; break;
         case "--no-restart-agent": options = options with { NoRestartAgent = true }; break;
-        case "--enable-gpg-agent": options = options with { EnableGpgAgent = true }; break;
-        case "--enable-ssh-agent": options = options with { EnableSshAgent = true }; break;
         case "--autostart": options = options with { Autostart = true }; break;
         case "--start": options = options with { StartNow = true }; break;
         case "--clear-cache": options = options with { ClearCache = true }; break;
@@ -207,8 +193,6 @@ internal static class ConfigureWorkflow {
     bool Undo = false,
     bool PrintOnly = false,
     bool NoRestartAgent = false,
-    bool EnableGpgAgent = false,
-    bool EnableSshAgent = false,
     bool Autostart = false,
     bool StartNow = false,
     bool ClearCache = false,

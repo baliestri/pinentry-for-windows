@@ -8,6 +8,4 @@ namespace PinentryForWindows.Windows.Broker;
 
 internal static class BrokerProtocols {
   public readonly static SslApplicationProtocol Pinentry = new(KnownProtocols.PINENTRY);
-  public readonly static SslApplicationProtocol GpgAgentExtra = new(KnownProtocols.GPG_AGENT_EXTRA);
-  public readonly static SslApplicationProtocol SshAgent = new(KnownProtocols.SSH_AGENT);
 }

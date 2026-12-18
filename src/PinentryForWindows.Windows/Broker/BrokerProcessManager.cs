@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
 using PinentryForWindows.Contracts.Errors;
@@ -16,7 +17,7 @@ internal static class BrokerProcessManager {
 
   public static string DefaultBrokerDirectory => Path.Combine(PinentryPaths.DataDirectory, "broker");
 
-  public static async Task<int> StartAsync(string brokerDirectory, BrokerOptions options, CancellationToken ct) {
+  public static async Task<int> StartAsync(string brokerDirectory, CancellationToken ct) {
     var fullDir = Path.GetFullPath(brokerDirectory);
     if (TryGetRunning(fullDir, out var running)) {
       Console.WriteLine($"Broker is already running (PID {running.Pid}).");
@@ -34,13 +35,11 @@ internal static class BrokerProcessManager {
     start.ArgumentList.Add("broker");
     start.ArgumentList.Add("run");
     start.ArgumentList.Add(fullDir);
-    foreach (var argument in options.ToArguments()) start.ArgumentList.Add(argument);
 
     var startedAt = DateTime.UtcNow;
     using var process = ChildProcessGate.StartBackground(start) ??
                         throw new CodedException(ErrorCode.BrokerStartFailed);
-    var record = new BrokerPidRecord(process.Id, process.StartTime.ToUniversalTime().Ticks, options.EnableGpgAgent,
-      options.EnableSshAgent);
+    var record = new BrokerPidRecord(process.Id, process.StartTime.ToUniversalTime().Ticks);
     WritePidRecord(fullDir, record);
 
     await Task.Delay(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false);
@@ -82,7 +81,7 @@ internal static class BrokerProcessManager {
   public static int Status(string brokerDirectory) {
     var fullDir = Path.GetFullPath(brokerDirectory);
     if (TryGetRunning(fullDir, out var running)) {
-      Console.WriteLine($"Broker running ({running.Describe()}).");
+      Console.WriteLine($"Broker running ({running}).");
       return 0;
     }
 
@@ -91,9 +90,9 @@ internal static class BrokerProcessManager {
     return 1;
   }
 
-  public static int EnableAutostart(string brokerDirectory, BrokerOptions options) {
+  public static int EnableAutostart(string brokerDirectory) {
     var executable = Environment.ProcessPath ?? throw new CodedException(ErrorCode.ExecutablePathUnavailable);
-    var command = FormatAutostartCommand(executable, Path.GetFullPath(brokerDirectory), options);
+    var command = FormatAutostartCommand(executable, Path.GetFullPath(brokerDirectory));
     using var key = Registry.CurrentUser.CreateSubKey(RUN_KEY_PATH) ??
                     throw new CodedException(ErrorCode.AutostartEntryInvalid,
                       "the HKCU Run registry key could not be opened");
@@ -138,40 +137,41 @@ internal static class BrokerProcessManager {
       : null;
   }
 
+  /// <summary>
+  ///   Broker directory of an autostart entry in the form <c>"exe" broker start "dir" ...</c>, or <see langword="null" />
+  ///   when the entry does not start the given executable in that form. Doctor uses it to rewrite a 2.x entry.
+  /// </summary>
+  internal static string? AutostartDirectory(string command, string executablePath) {
+    var prefix = "\"" + executablePath + "\" broker start \"";
+    if (!command.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) {
+      return null;
+    }
+
+    var end = command.IndexOf('"', prefix.Length);
+    return end > prefix.Length ? command[prefix.Length..end] : null;
+  }
+
   internal static bool HasStalePidFile(string brokerDirectory) {
     var fullDir = Path.GetFullPath(brokerDirectory);
     return File.Exists(PidPath(fullDir)) && !TryGetRunning(fullDir, out var _);
   }
 
-  internal static string FormatAutostartCommand(string executablePath, string brokerDirectory, BrokerOptions options) {
-    var builder = new StringBuilder();
-    builder.Append('"').Append(executablePath).Append("\" broker start \"").Append(brokerDirectory).Append('"');
-    foreach (var argument in options.ToArguments())
-      if (argument.StartsWith("--", StringComparison.Ordinal)) {
-        builder.Append(' ').Append(argument);
-      }
-      else {
-        builder.Append(" \"").Append(argument).Append('"');
-      }
-
-    return builder.ToString();
-  }
+  internal static string FormatAutostartCommand(string executablePath, string brokerDirectory)
+    => "\"" + executablePath + "\" broker start \"" + brokerDirectory + "\"";
 
   internal static string SerializePidRecord(BrokerPidRecord record)
     => string.Create(CultureInfo.InvariantCulture,
-      $"{record.Pid}\n{record.StartTimeUtcTicks}\n{(record.EnableGpgAgent ? "1" : "0")}\n{(record.EnableSshAgent ? "1" : "0")}\n");
+      $"{record.Pid}\n{record.StartTimeUtcTicks}\n");
 
   internal static bool TryParsePidRecord(string content, out BrokerPidRecord record) {
     var lines = content.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-    if (lines.Length >= 3 &&
+    // Releases 2.x add forwarding flags after the start time; they are ignored.
+    if (lines.Length >= 2 &&
         int.TryParse(lines[0], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) &&
         pid > 0 &&
         long.TryParse(lines[1], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) &&
         ticks > 0) {
-      var enableAgent = string.Equals(lines[2], "1", StringComparison.Ordinal);
-      // Releases without SSH forwarding write only three lines.
-      var enableSsh = lines.Length >= 4 && string.Equals(lines[3], "1", StringComparison.Ordinal);
-      record = new BrokerPidRecord(pid, ticks, enableAgent, enableSsh);
+      record = new BrokerPidRecord(pid, ticks);
       return true;
     }
 
@@ -256,17 +256,9 @@ internal static class BrokerProcessManager {
   private static string PidPath(string brokerDirectory)
     => Path.Combine(brokerDirectory, "broker.pid");
 
-  internal readonly record struct BrokerPidRecord(
-    int Pid,
-    long StartTimeUtcTicks,
-    bool EnableGpgAgent,
-    bool EnableSshAgent = false
-  ) {
-    public string Describe()
-      => string.Create(CultureInfo.InvariantCulture,
-        $"PID {Pid}, gpg-agent-extra: {State(EnableGpgAgent)}, ssh-agent: {State(EnableSshAgent)}");
-
-    private static string State(bool enabled)
-      => enabled ? "enabled" : "disabled";
+  [StructLayout(LayoutKind.Auto)]
+  internal readonly record struct BrokerPidRecord(int Pid, long StartTimeUtcTicks) {
+    public override string ToString()
+      => string.Create(CultureInfo.InvariantCulture, $"PID {Pid}");
   }
 }

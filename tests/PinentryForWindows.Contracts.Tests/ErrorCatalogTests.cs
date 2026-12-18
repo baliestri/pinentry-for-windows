@@ -48,7 +48,7 @@ public sealed partial class ErrorCatalogTests {
     => Assert.Equal([ErrorCode.ClientRejectedNoAgentAccess, ErrorCode.ClientRejectedNoSshAccess],
       Enum.GetValues<ErrorCode>().Where(static code => ErrorCatalog.Get(code).Retired).Order());
 
-  [Fact(Skip = "the broker still raises PFW405 and PFW408 until agent forwarding is removed from the Windows project")]
+  [Fact]
   public void Retired_codes_are_never_raised() {
     var retired = Enum.GetValues<ErrorCode>().Where(static code => ErrorCatalog.Get(code).Retired)
       .Select(static code => "ErrorCode." + code).ToArray();

@@ -17,9 +17,6 @@ internal static class GnuPgConfigManager {
   public static Task<string?> TryResolveHomeDirectoryAsync(CancellationToken ct)
     => TryResolveDirAsync("homedir", ct);
 
-  public static Task<string?> TryResolveExtraSocketPathAsync(CancellationToken ct)
-    => TryResolveDirAsync("agent-extra-socket", ct);
-
   public static string FormatPinentryLine(string executablePath) {
     var fullPath = Path.GetFullPath(executablePath);
     var normalized = fullPath.Replace('\\', '/');
