@@ -12,6 +12,13 @@ updates:
     directory: /
     target-branch: develop
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: build
+    cooldown:
+      default-days: 60
+    groups:
+      nuget-dependencies:
+        applies-to: version-updates
+        patterns:
+          - "*"
