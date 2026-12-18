@@ -3,7 +3,7 @@
 
 using System.IO.Pipes;
 using System.Security.Principal;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Tests.Shared;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cli;
@@ -63,15 +63,15 @@ public sealed class SshAgentConnectorTests {
     await server.WaitForConnectionAsync(ct);
     Assert.Equal(ListKeys, await SshAgentMessage.ReadAsync(server, ct));
     server.Disconnect();
-    await PfwAssert.ThrowsAsync(PfwErrorCode.SshAgentUnavailable, () => request);
+    await ErrorAssert.ThrowsAsync(ErrorCode.SshAgentUnavailable, () => request);
   }
 
   [Fact]
   public async Task Missing_pipe_is_reported_as_unavailable() {
     var name = "pfw-test-" + Guid.NewGuid().ToString("N");
     Assert.False(SshAgentConnector.PipeExists(name));
-    Assert.Equal(PfwErrorCode.SshAgentUnavailable, PinentryDiagnostics.SshPipeCheck(name).Code);
-    await PfwAssert.ThrowsAsync(PfwErrorCode.SshAgentUnavailable,
+    Assert.Equal(ErrorCode.SshAgentUnavailable, PinentryDiagnostics.SshPipeCheck(name).Code);
+    await ErrorAssert.ThrowsAsync(ErrorCode.SshAgentUnavailable,
       () => new SshAgentConnector(name).ExchangeAsync([ListKeys], TestContext.Current.CancellationToken));
   }
 

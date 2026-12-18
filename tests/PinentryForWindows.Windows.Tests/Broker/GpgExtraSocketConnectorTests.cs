@@ -6,7 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Tests.Shared;
 using PinentryForWindows.Windows.Broker;
 
@@ -71,7 +71,7 @@ public sealed class GpgExtraSocketConnectorTests {
   }
 
   private static void AssertInvalid(byte[] content)
-    => PfwAssert.Throws(PfwErrorCode.AgentSocketInvalid, () => GpgExtraSocketConnector.ParseSocketFile(content));
+    => ErrorAssert.Throws(ErrorCode.AgentSocketInvalid, () => GpgExtraSocketConnector.ParseSocketFile(content));
 
   private static async Task RunMockGpgAgentAsync(TcpListener listener, byte[] receivedNonce, CancellationToken ct) {
     using var serverSocket = await listener.AcceptSocketAsync(ct).ConfigureAwait(false);

@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 using PinentryForWindows.Linux.Diagnostics;
 using PinentryForWindows.Linux.Security;
@@ -26,7 +27,7 @@ internal static class AgentSocketRelay {
     CancellationToken ct, Func<SslApplicationProtocol, CancellationToken, Task<Stream>>? connectBrokerAsync = null,
     Func<CancellationToken, Task>? onListening = null) {
     if (!OperatingSystem.IsLinux()) {
-      throw new PfwException(PfwErrorCode.UnsupportedPlatform);
+      throw new CodedException(ErrorCode.UnsupportedPlatform);
     }
 
     var endpoints = new List<(string Path, SslApplicationProtocol Protocol)> {
@@ -66,7 +67,7 @@ internal static class AgentSocketRelay {
 
   private static async Task<AgentSocket> OpenAsync(string path, SslApplicationProtocol protocol,
     Func<SslApplicationProtocol, CancellationToken, Task<Stream>> connect, CancellationToken ct) {
-    var parentDirectory = Path.GetDirectoryName(path) ?? throw new PfwException(PfwErrorCode.SocketPathInvalid);
+    var parentDirectory = Path.GetDirectoryName(path) ?? throw new CodedException(ErrorCode.SocketPathInvalid);
     Directory.CreateDirectory(parentDirectory);
     File.SetUnixFileMode(parentDirectory,
       UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -148,7 +149,7 @@ internal static class AgentSocketRelay {
         !fullSocketPath.StartsWith('/') ||
         string.Equals(fullSocketPath, "/mnt", StringComparison.Ordinal) ||
         fullSocketPath.StartsWith("/mnt/", StringComparison.Ordinal)) {
-      throw new PfwException(PfwErrorCode.SocketPathInvalid);
+      throw new CodedException(ErrorCode.SocketPathInvalid);
     }
   }
 
@@ -183,7 +184,7 @@ internal static class AgentSocketRelay {
 
   private static bool IsTeardownError(Exception error)
     => error is OperationCanceledException or TimeoutException or IOException or SocketException
-      or ObjectDisposedException or PfwException;
+      or ObjectDisposedException or CodedException;
 
   private static async Task EnsureSocketPathAvailableAsync(string fullSocketPath, CancellationToken ct) {
     if (!File.Exists(fullSocketPath)) {
@@ -195,7 +196,7 @@ internal static class AgentSocketRelay {
     timeout.CancelAfter(TimeSpan.FromMilliseconds(200));
     try {
       await probe.ConnectAsync(new UnixDomainSocketEndPoint(fullSocketPath), timeout.Token).ConfigureAwait(false);
-      throw new PfwException(PfwErrorCode.SocketInUse);
+      throw new CodedException(ErrorCode.SocketInUse);
     }
     catch (Exception error) when
       (error is SocketException or OperationCanceledException && !ct.IsCancellationRequested) {

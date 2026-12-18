@@ -5,7 +5,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Windows.Broker;
 
@@ -54,7 +54,7 @@ internal static class BrokerTls {
       }, ct).ConfigureAwait(false);
 
       if (origin is null) {
-        throw new PfwException(PfwErrorCode.ClientRejectedNotPaired);
+        throw new CodedException(ErrorCode.ClientRejectedNotPaired);
       }
 
       var channel = ResolveChannel(stream.NegotiatedApplicationProtocol, enabled, agentApproved, sshApproved);
@@ -66,7 +66,7 @@ internal static class BrokerTls {
         throw;
       }
 
-      throw new PfwException(clientRefused ? PfwErrorCode.ClientRejectedNotPaired : PfwErrorCode.TlsHandshakeFailed,
+      throw new CodedException(clientRefused ? ErrorCode.ClientRejectedNotPaired : ErrorCode.TlsHandshakeFailed,
         null, error);
     }
   }
@@ -93,24 +93,24 @@ internal static class BrokerTls {
 
     if (negotiated == BrokerProtocols.GpgAgentExtra) {
       if (!options.EnableGpgAgent) {
-        throw new PfwException(PfwErrorCode.AgentForwardingDisabled);
+        throw new CodedException(ErrorCode.AgentForwardingDisabled);
       }
 
       return agentApproved
         ? BrokerChannel.GpgAgentExtra
-        : throw new PfwException(PfwErrorCode.ClientRejectedNoAgentAccess);
+        : throw new CodedException(ErrorCode.ClientRejectedNoAgentAccess);
     }
 
     if (negotiated == BrokerProtocols.SshAgent) {
       if (!options.EnableSshAgent) {
-        throw new PfwException(PfwErrorCode.SshForwardingDisabled);
+        throw new CodedException(ErrorCode.SshForwardingDisabled);
       }
 
       return sshApproved
         ? BrokerChannel.SshAgent
-        : throw new PfwException(PfwErrorCode.ClientRejectedNoSshAccess);
+        : throw new CodedException(ErrorCode.ClientRejectedNoSshAccess);
     }
 
-    throw new PfwException(PfwErrorCode.TlsHandshakeFailed);
+    throw new CodedException(ErrorCode.TlsHandshakeFailed);
   }
 }

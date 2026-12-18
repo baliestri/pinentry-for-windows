@@ -8,7 +8,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Windows.Broker;
 
@@ -32,18 +32,18 @@ internal static class GpgExtraSocketConnector {
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException or SocketException ||
                                   error is OperationCanceledException && !ct.IsCancellationRequested) {
-      throw new PfwException(PfwErrorCode.AgentSocketUnavailable, null, error);
+      throw new CodedException(ErrorCode.AgentSocketUnavailable, null, error);
     }
   }
 
   internal static (int Port, byte[] Nonce) ParseSocketFile(ReadOnlySpan<byte> content) {
     if (content.Length > MAX_SOCKET_FILE_BYTES) {
-      throw new PfwException(PfwErrorCode.AgentSocketInvalid, "the file is unexpectedly large");
+      throw new CodedException(ErrorCode.AgentSocketInvalid, "the file is unexpectedly large");
     }
 
     var newline = content.IndexOf((byte)'\n');
     if (newline <= 0) {
-      throw new PfwException(PfwErrorCode.AgentSocketInvalid, "the port line is missing");
+      throw new CodedException(ErrorCode.AgentSocketInvalid, "the port line is missing");
     }
 
     var portSpan = content[..newline];
@@ -55,12 +55,12 @@ internal static class GpgExtraSocketConnector {
     var portText = Encoding.ASCII.GetString(portSpan);
     if (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
         port is < 1 or > 65535) {
-      throw new PfwException(PfwErrorCode.AgentSocketInvalid, "the TCP port is invalid");
+      throw new CodedException(ErrorCode.AgentSocketInvalid, "the TCP port is invalid");
     }
 
     var nonceSpan = content[(newline + 1)..];
     if (nonceSpan.Length != NONCE_LENGTH) {
-      throw new PfwException(PfwErrorCode.AgentSocketInvalid, "the 16-byte nonce is missing");
+      throw new CodedException(ErrorCode.AgentSocketInvalid, "the 16-byte nonce is missing");
     }
 
     return (port, nonceSpan.ToArray());
@@ -102,7 +102,7 @@ internal static class GpgExtraSocketConnector {
   private static async Task<string> ResolveExtraSocketPathAsync(CancellationToken ct) {
     var output = await InvokeGpgConfAsync(ct, "--list-dirs", "agent-extra-socket").ConfigureAwait(false);
     if (string.IsNullOrWhiteSpace(output)) {
-      throw new PfwException(PfwErrorCode.GpgConfFailed);
+      throw new CodedException(ErrorCode.GpgConfFailed);
     }
 
     return Uri.UnescapeDataString(output.Trim()).Replace('/', Path.DirectorySeparatorChar);
@@ -124,9 +124,9 @@ internal static class GpgExtraSocketConnector {
     try {
       lock (ChildProcessGate.Sync) { started = Process.Start(start); }
     }
-    catch (Win32Exception error) { throw new PfwException(PfwErrorCode.GpgConfNotFound, null, error); }
+    catch (Win32Exception error) { throw new CodedException(ErrorCode.GpgConfNotFound, null, error); }
 
-    using var process = started ?? throw new PfwException(PfwErrorCode.GpgConfNotFound);
+    using var process = started ?? throw new CodedException(ErrorCode.GpgConfNotFound);
     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
     deadline.CancelAfter(ConnectTimeout);
     try {
@@ -142,7 +142,7 @@ internal static class GpgExtraSocketConnector {
         process.Kill(true);
       }
 
-      throw new PfwException(PfwErrorCode.GpgConfFailed, null, error);
+      throw new CodedException(ErrorCode.GpgConfFailed, null, error);
     }
   }
 }

@@ -33,6 +33,9 @@
         "type": "Transitive",
         "resolved": "0.57.2",
         "contentHash": "Y1+u73shwP+JYHmrkdN6bSt2kaGBEAafhi2nrecczbXdFRey+k7J/WF9YPfcB0rqivv2S8fmif6FSBq9m/AFvw=="
+      },
+      "pinentryforwindows.contracts": {
+        "type": "Project"
       }
     },
     "net10.0/win-x64": {

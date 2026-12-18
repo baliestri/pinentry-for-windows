@@ -2,7 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Net.Sockets;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Linux.Relay;
 using PinentryForWindows.Tests.Shared;
 
@@ -14,13 +14,13 @@ public sealed class BrokerSessionStreamTests {
   [InlineData(true)]
   public async Task Connection_closed_before_the_greeting_is_a_refusal(bool reset) {
     await using var session = new BrokerSessionStream(new ScriptedStream([], reset));
-    await PfwAssert.ThrowsAsync(PfwErrorCode.BrokerClosedConnection, () => ReadAsync(session));
+    await ErrorAssert.ThrowsAsync(ErrorCode.BrokerClosedConnection, () => ReadAsync(session));
   }
 
   [Fact]
   public async Task Failed_write_before_the_greeting_is_a_refusal() {
     await using var session = new BrokerSessionStream(new ScriptedStream([], true));
-    await PfwAssert.ThrowsAsync(PfwErrorCode.BrokerClosedConnection,
+    await ErrorAssert.ThrowsAsync(ErrorCode.BrokerClosedConnection,
       () => session.WriteAsync("GETINFO\n"u8.ToArray(), TestContext.Current.CancellationToken).AsTask());
   }
 
@@ -28,7 +28,7 @@ public sealed class BrokerSessionStreamTests {
   public async Task Failure_after_the_greeting_is_a_lost_connection() {
     await using var session = new BrokerSessionStream(new ScriptedStream("OK"u8.ToArray(), true));
     Assert.Equal(2, await ReadAsync(session));
-    await PfwAssert.ThrowsAsync(PfwErrorCode.ConnectionLost, () => ReadAsync(session));
+    await ErrorAssert.ThrowsAsync(ErrorCode.ConnectionLost, () => ReadAsync(session));
   }
 
   [Fact]

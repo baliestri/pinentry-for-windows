@@ -4,7 +4,7 @@
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Linux.Relay;
 
@@ -96,6 +96,6 @@ internal sealed class BrokerSessionStream(Stream inner) : Stream {
   private static bool IsTransportFailure(Exception error)
     => error is IOException or SocketException or AuthenticationException;
 
-  private PfwException Closed(Exception? error)
-    => new(_receivedAny ? PfwErrorCode.ConnectionLost : PfwErrorCode.BrokerClosedConnection, null, error);
+  private CodedException Closed(Exception? error)
+    => new(_receivedAny ? ErrorCode.ConnectionLost : ErrorCode.BrokerClosedConnection, null, error);
 }

@@ -5,7 +5,7 @@ using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Linux.Relay;
 using PinentryForWindows.Linux.Security;
 using PinentryForWindows.Tests.Shared;
@@ -80,7 +80,7 @@ public sealed class SshAgentSocketTests {
     other.Bind(new UnixDomainSocketEndPoint(sshSocket));
     other.Listen(1);
 
-    await PfwAssert.ThrowsAsync(PfwErrorCode.SocketInUse,
+    await ErrorAssert.ThrowsAsync(ErrorCode.SocketInUse,
       () => AgentSocketRelay.RunAsync(identity, gpgSocket, sshSocket, ct)).ConfigureAwait(false);
     Assert.False(File.Exists(gpgSocket));
     Assert.True(File.Exists(sshSocket));

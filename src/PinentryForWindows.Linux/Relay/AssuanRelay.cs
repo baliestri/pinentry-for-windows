@@ -2,7 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Security.Cryptography;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Linux.Relay;
 
@@ -27,7 +27,7 @@ internal static class AssuanRelay {
                                       or ObjectDisposedException
                                       or IOException
                                       or TimeoutException
-                                      or PfwException) {
+                                      or CodedException) {
         // stdin can ignore cancellation until its OS pipe closes. This process is exiting.
       }
     }

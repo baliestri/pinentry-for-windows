@@ -3,7 +3,7 @@
 
 using System.Diagnostics;
 using System.Text;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Windows.Broker;
 
@@ -13,7 +13,7 @@ internal static class VmIdProvider {
         distribution.Length > 100 ||
         distribution.StartsWith('-') ||
         distribution.IndexOfAny(['\r', '\n', '\0']) >= 0) {
-      throw new PfwException(PfwErrorCode.InvalidValue, "this is not a valid WSL distribution name");
+      throw new CodedException(ErrorCode.InvalidValue, "this is not a valid WSL distribution name");
     }
 
     var running = await InvokeWslAsync(Encoding.Unicode, ct, "--list", "--running", "--quiet").ConfigureAwait(false);

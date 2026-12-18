@@ -5,7 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Microsoft.Win32;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Windows.Cache;
 
 namespace PinentryForWindows.Windows.Broker;
@@ -25,7 +25,7 @@ internal static class BrokerProcessManager {
 
     EnsureBrokerPrerequisites(fullDir);
 
-    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
+    var executable = Environment.ProcessPath ?? throw new CodedException(ErrorCode.ExecutablePathUnavailable);
     var start = new ProcessStartInfo(executable) {
       UseShellExecute = false,
       CreateNoWindow = true,
@@ -38,7 +38,7 @@ internal static class BrokerProcessManager {
 
     var startedAt = DateTime.UtcNow;
     using var process = ChildProcessGate.StartBackground(start) ??
-                        throw new PfwException(PfwErrorCode.BrokerStartFailed);
+                        throw new CodedException(ErrorCode.BrokerStartFailed);
     var record = new BrokerPidRecord(process.Id, process.StartTime.ToUniversalTime().Ticks, options.EnableGpgAgent,
       options.EnableSshAgent);
     WritePidRecord(fullDir, record);
@@ -48,8 +48,8 @@ internal static class BrokerProcessManager {
       DeletePidFile(fullDir);
       // The child is hidden, so its log is the only place that says why it stopped.
       throw new BrokerErrorLog(fullDir).ReadLast() is { } last && last.TimeUtc >= startedAt.AddMilliseconds(-1)
-        ? new PfwException(last.Code)
-        : new PfwException(PfwErrorCode.BrokerStartFailed, string.Create(CultureInfo.InvariantCulture,
+        ? new CodedException(last.Code)
+        : new CodedException(ErrorCode.BrokerStartFailed, string.Create(CultureInfo.InvariantCulture,
           $"the background process exited right away with code {process.ExitCode}"));
     }
 
@@ -92,10 +92,10 @@ internal static class BrokerProcessManager {
   }
 
   public static int EnableAutostart(string brokerDirectory, BrokerOptions options) {
-    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
+    var executable = Environment.ProcessPath ?? throw new CodedException(ErrorCode.ExecutablePathUnavailable);
     var command = FormatAutostartCommand(executable, Path.GetFullPath(brokerDirectory), options);
     using var key = Registry.CurrentUser.CreateSubKey(RUN_KEY_PATH) ??
-                    throw new PfwException(PfwErrorCode.AutostartEntryInvalid,
+                    throw new CodedException(ErrorCode.AutostartEntryInvalid,
                       "the HKCU Run registry key could not be opened");
     key.SetValue(RUN_VALUE_NAME, command, RegistryValueKind.String);
     Console.WriteLine("Broker autostart enabled for this Windows user.");
@@ -111,7 +111,7 @@ internal static class BrokerProcessManager {
 
     if (!current.Contains("broker ", StringComparison.OrdinalIgnoreCase) &&
         !current.Contains("--broker", StringComparison.OrdinalIgnoreCase)) {
-      throw new PfwException(PfwErrorCode.AutostartEntryInvalid,
+      throw new CodedException(ErrorCode.AutostartEntryInvalid,
         "the PinentryForWindowsBroker value in HKCU Run does not start this program, so it was left untouched");
     }
 
@@ -227,14 +227,14 @@ internal static class BrokerProcessManager {
       @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\" +
       HyperVEndpoint.ServiceId);
     if (registration is null) {
-      throw new PfwException(PfwErrorCode.HyperVServiceNotRegistered);
+      throw new CodedException(ErrorCode.HyperVServiceNotRegistered);
     }
 
     var identity = new BrokerIdentity(brokerDirectory);
     var expiry = identity.ServerCertificateExpiry();
     if (expiry is not null &&
         CertificateLifetime.IsExpired(expiry.Value, DateTime.UtcNow)) {
-      throw new PfwException(PfwErrorCode.BrokerCertificateExpired);
+      throw new CodedException(ErrorCode.BrokerCertificateExpired);
     }
   }
 

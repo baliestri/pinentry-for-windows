@@ -5,7 +5,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Tests.Shared;
 using PinentryForWindows.Windows.Broker;
 
@@ -120,7 +120,7 @@ public sealed class SshAgentBridgeTests {
     await session.Client.WriteAsync(ListKeys, session.Token);
     Assert.Equal(ListKeys, await session.ReadAgentAsync(ListKeys.Length));
     session.Agent.Socket.Shutdown(SocketShutdown.Both);
-    await PfwAssert.ThrowsAsync(PfwErrorCode.SshAgentUnavailable, () => session.Bridge.WaitAsync(session.Token));
+    await ErrorAssert.ThrowsAsync(ErrorCode.SshAgentUnavailable, () => session.Bridge.WaitAsync(session.Token));
   }
 
   [Fact]
@@ -204,7 +204,7 @@ public sealed class SshAgentBridgeTests {
         answer = await SshAgentMessage.ReadAsync(_agentSide, ct).ConfigureAwait(false);
       }
 
-      return answer ?? throw new PfwException(PfwErrorCode.SshAgentUnavailable);
+      return answer ?? throw new CodedException(ErrorCode.SshAgentUnavailable);
     }
 
     private async Task<byte[]> ReadAsync(NetworkStream stream, int count) {

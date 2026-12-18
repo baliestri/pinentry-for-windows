@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Win32;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Core.Abstractions;
 using PinentryForWindows.Core.Protocol;
 using PinentryForWindows.Errors;
@@ -35,7 +36,7 @@ internal sealed class BrokerHost(
     var now = DateTime.UtcNow;
     if (CertificateLifetime.IsExpired(expiry, now)) {
       // The relay rejects an expired pin, so listening would only produce silent handshake failures.
-      throw new PfwException(PfwErrorCode.BrokerCertificateExpired);
+      throw new CodedException(ErrorCode.BrokerCertificateExpired);
     }
 
     if (CertificateLifetime.IsExpiringSoon(expiry, now)) {
@@ -51,7 +52,7 @@ internal sealed class BrokerHost(
                   HyperVEndpoint.ServiceId);
 
     if (registration is null) {
-      throw new PfwException(PfwErrorCode.HyperVServiceNotRegistered);
+      throw new CodedException(ErrorCode.HyperVServiceNotRegistered);
     }
 
     using var serverCertificate = identity.GetOrCreateServerCertificate();
@@ -85,7 +86,7 @@ internal sealed class BrokerHost(
       }
     }
     catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-    catch (SocketException error) { throw new PfwException(PfwErrorCode.BrokerListenFailed, null, error); }
+    catch (SocketException error) { throw new CodedException(ErrorCode.BrokerListenFailed, null, error); }
     finally {
       using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
@@ -131,7 +132,7 @@ internal sealed class BrokerHost(
           _active.TryRemove(id, out var _);
           permits.Release();
           if (completed.IsFaulted) {
-            ReportSessionError(PfwErrorCode.BrokerSessionFailed);
+            ReportSessionError(ErrorCode.BrokerSessionFailed);
           }
         }, TaskScheduler.Default);
       }
@@ -172,9 +173,9 @@ internal sealed class BrokerHost(
       catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
       catch (Exception error) {
         ReportSessionError(error switch {
-          PfwException known => known.Code,
-          var _ when handshaking => PfwErrorCode.TlsHandshakeFailed,
-          var _ => PfwErrorCode.BrokerSessionFailed
+          CodedException known => known.Code,
+          var _ when handshaking => ErrorCode.TlsHandshakeFailed,
+          var _ => ErrorCode.BrokerSessionFailed
         });
       }
     }
@@ -206,7 +207,7 @@ internal sealed class BrokerHost(
   }
 
   // The peer only ever sees the connection close; the reason stays on this side.
-  private void ReportSessionError(PfwErrorCode code) {
+  private void ReportSessionError(ErrorCode code) {
     PfwErrorReporter.Report(code);
     errorLog?.Write(code);
   }

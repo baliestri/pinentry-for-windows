@@ -2,7 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Runtime.Versioning;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Linux.Diagnostics;
 using PinentryForWindows.Linux.Security;
 
@@ -23,7 +23,7 @@ internal static class RelayRunner {
         .ConfigureAwait(false);
     }
     catch (Exception error) when (error is IOException or InvalidDataException) {
-      throw new PfwException(PfwErrorCode.ConnectionLost, null, error);
+      throw new CodedException(ErrorCode.ConnectionLost, null, error);
     }
 
     VerboseLog.Write(VerboseEvent.RelayFinished);

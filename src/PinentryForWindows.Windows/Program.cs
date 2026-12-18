@@ -2,6 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Text;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Core.Protocol;
 using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Cache;
@@ -44,5 +45,5 @@ catch (OperationCanceledException) {
 catch (Exception error) {
   // In pinentry mode stderr belongs to gpg-agent, so only fixed text is written.
   PfwErrorReporter.Report(error, args.Length != 0);
-  return error is PfwException { Code: PfwErrorCode.InvalidValue } ? 2 : 1;
+  return error is CodedException { Code: ErrorCode.InvalidValue } ? 2 : 1;
 }

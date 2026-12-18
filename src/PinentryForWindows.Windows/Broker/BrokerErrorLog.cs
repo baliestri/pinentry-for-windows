@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Windows.Broker;
@@ -17,9 +18,9 @@ internal sealed class BrokerErrorLog(string brokerDirectory, long maxBytes = 256
   private string CurrentPath => Path.Combine(brokerDirectory, "broker.log");
   private string PreviousPath => CurrentPath + ".1";
 
-  public void Write(PfwErrorCode code) {
+  public void Write(ErrorCode code) {
     var line =
-      $"{DateTime.UtcNow.ToString(TIME_FORMAT, CultureInfo.InvariantCulture)} {PfwErrorReporter.CodeText(code)} {PfwErrorCatalog.Get(code).Title}\n";
+      $"{DateTime.UtcNow.ToString(TIME_FORMAT, CultureInfo.InvariantCulture)} {PfwErrorReporter.CodeText(code)} {ErrorCatalog.Get(code).Title}\n";
     lock (_sync) {
       try {
         Directory.CreateDirectory(brokerDirectory);
@@ -37,7 +38,7 @@ internal sealed class BrokerErrorLog(string brokerDirectory, long maxBytes = 256
   }
 
   /// <summary>Most recent recorded error, or <see langword="null" /> when there is none.</summary>
-  public (DateTime TimeUtc, PfwErrorCode Code)? ReadLast() {
+  public (DateTime TimeUtc, ErrorCode Code)? ReadLast() {
     try {
       foreach (var path in new[] { CurrentPath, PreviousPath }) {
         if (!File.Exists(path)) {
@@ -65,7 +66,7 @@ internal sealed class BrokerErrorLog(string brokerDirectory, long maxBytes = 256
     }
   }
 
-  private static bool TryParse(string line, out (DateTime TimeUtc, PfwErrorCode Code) entry) {
+  private static bool TryParse(string line, out (DateTime TimeUtc, ErrorCode Code) entry) {
     entry = default;
     var parts = line.Split(' ', 3);
     if (parts.Length != 3 ||
@@ -73,11 +74,11 @@ internal sealed class BrokerErrorLog(string brokerDirectory, long maxBytes = 256
         !DateTime.TryParseExact(parts[0], TIME_FORMAT, CultureInfo.InvariantCulture,
           DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time) ||
         !int.TryParse(parts[1].AsSpan(3), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ||
-        !Enum.IsDefined((PfwErrorCode)number)) {
+        !Enum.IsDefined((ErrorCode)number)) {
       return false;
     }
 
-    entry = (time, (PfwErrorCode)number);
+    entry = (time, (ErrorCode)number);
     return true;
   }
 }

@@ -1,7 +1,7 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Windows.Broker;
 
 namespace PinentryForWindows.Windows.Tests.Broker;
@@ -18,15 +18,15 @@ public sealed class BrokerErrorLogTests : IDisposable {
   public void Lines_hold_only_time_code_and_fixed_title() {
     var log = new BrokerErrorLog(_directory);
     Assert.Null(log.ReadLast());
-    log.Write(PfwErrorCode.BrokerSessionFailed);
-    log.Write(PfwErrorCode.ClientRejectedNoAgentAccess);
+    log.Write(ErrorCode.BrokerSessionFailed);
+    log.Write(ErrorCode.ClientRejectedNoAgentAccess);
 
     var lines = File.ReadAllLines(CurrentPath);
     Assert.Equal(2, lines.Length);
-    var title = PfwErrorCatalog.Get(PfwErrorCode.ClientRejectedNoAgentAccess).Title;
+    var title = ErrorCatalog.Get(ErrorCode.ClientRejectedNoAgentAccess).Title;
     Assert.EndsWith($"Z PFW405 {title}", lines[1], StringComparison.Ordinal);
     var last = Assert.NotNull(log.ReadLast());
-    Assert.Equal(PfwErrorCode.ClientRejectedNoAgentAccess, last.Code);
+    Assert.Equal(ErrorCode.ClientRejectedNoAgentAccess, last.Code);
     Assert.InRange(last.TimeUtc, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddSeconds(1));
   }
 
@@ -34,7 +34,7 @@ public sealed class BrokerErrorLogTests : IDisposable {
   public void Rotation_bounds_the_size_and_keeps_one_previous_file() {
     const int LIMIT = 512;
     var log = new BrokerErrorLog(_directory, LIMIT);
-    for (var i = 0; i < 50; i++) log.Write(PfwErrorCode.BrokerSessionFailed);
+    for (var i = 0; i < 50; i++) log.Write(ErrorCode.BrokerSessionFailed);
 
     Assert.Equal(2, Directory.GetFiles(_directory).Length);
     Assert.InRange(new FileInfo(CurrentPath).Length, 1, LIMIT);
@@ -49,7 +49,7 @@ public sealed class BrokerErrorLogTests : IDisposable {
   [Fact]
   public void Concurrent_sessions_never_mix_or_lose_lines() {
     var log = new BrokerErrorLog(_directory);
-    Parallel.For(0, 200, _ => log.Write(PfwErrorCode.ClientRejectedNotPaired));
+    Parallel.For(0, 200, _ => log.Write(ErrorCode.ClientRejectedNotPaired));
     var lines = File.ReadAllLines(CurrentPath);
     Assert.Equal(200, lines.Length);
     Assert.All(lines, static line => Assert.Contains(" PFW404 ", line, StringComparison.Ordinal));
@@ -58,14 +58,14 @@ public sealed class BrokerErrorLogTests : IDisposable {
   [Fact]
   public void Locked_or_damaged_log_never_fails_the_broker() {
     var log = new BrokerErrorLog(_directory);
-    log.Write(PfwErrorCode.BrokerSessionFailed);
+    log.Write(ErrorCode.BrokerSessionFailed);
     using (new FileStream(CurrentPath, FileMode.Open, FileAccess.Read, FileShare.None)) {
-      log.Write(PfwErrorCode.BrokerListenFailed);
+      log.Write(ErrorCode.BrokerListenFailed);
       Assert.Null(log.ReadLast());
     }
 
     File.AppendAllText(CurrentPath, "2026-01-01T00:00:00.000Z PFW999 unknown\ngarbage\n");
-    Assert.Equal(PfwErrorCode.BrokerSessionFailed, Assert.NotNull(log.ReadLast()).Code);
+    Assert.Equal(ErrorCode.BrokerSessionFailed, Assert.NotNull(log.ReadLast()).Code);
   }
 
   [Fact]

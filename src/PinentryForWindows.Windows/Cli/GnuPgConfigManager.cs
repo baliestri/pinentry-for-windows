@@ -5,7 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Windows.Cli;
 
@@ -24,7 +24,7 @@ internal static class GnuPgConfigManager {
     var fullPath = Path.GetFullPath(executablePath);
     var normalized = fullPath.Replace('\\', '/');
     if (normalized.Contains('"', StringComparison.Ordinal)) {
-      throw new PfwException(PfwErrorCode.ExecutablePathUnavailable, "the executable path contains double quotes");
+      throw new CodedException(ErrorCode.ExecutablePathUnavailable, "the executable path contains double quotes");
     }
 
     var formatted = normalized.Any(char.IsWhiteSpace) ? $"\"{normalized}\"" : normalized;

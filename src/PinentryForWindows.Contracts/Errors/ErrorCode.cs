@@ -1,13 +1,13 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
-namespace PinentryForWindows.Errors;
+namespace PinentryForWindows.Contracts.Errors;
 
 /// <summary>
 ///   Public error codes, shown as <c>PFW201</c> and documented in <c>wiki/errors.md</c>. A published value never
-///   changes meaning and is never reused.
+///   changes meaning and is never reused. Retired values stay in the enum and the catalog; see ErrorInfo.Retired.
 /// </summary>
-internal enum PfwErrorCode {
+public enum ErrorCode {
   // 1xx: command line
   UnknownCommand = 101,
   InvalidOption = 102,
@@ -33,6 +33,8 @@ internal enum PfwErrorCode {
   InvalidOrigin = 214,
   BrokerIdentityMissing = 215,
   BrokerIdentityDamaged = 216,
+  ClientNotFound = 217,
+  ClientSelectorAmbiguous = 218,
 
   // 3xx: connection between WSL and Windows
   BrokerUnreachable = 301,

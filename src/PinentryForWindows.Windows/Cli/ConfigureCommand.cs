@@ -2,6 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using Microsoft.Win32;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
@@ -12,11 +13,11 @@ namespace PinentryForWindows.Windows.Cli;
 internal static class ConfigureCommand {
   public static async Task<int> RunAsync(string[] args, CancellationToken ct) {
     if (!TryParseOptions(args, out var options)) {
-      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw configure --help");
+      PfwErrorReporter.Report(ErrorCode.InvalidOption, fix: "pfw configure --help");
       return 2;
     }
 
-    var executable = Environment.ProcessPath ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
+    var executable = Environment.ProcessPath ?? throw new CodedException(ErrorCode.ExecutablePathUnavailable);
     if (options.PrintOnly) {
       Console.WriteLine(GnuPgConfigManager.FormatPinentryLine(executable));
       return 0;
@@ -50,7 +51,7 @@ internal static class ConfigureCommand {
   private static async Task ConfigureWindowsGnuPgAsync(string executable, ConfigureOptions options,
     CancellationToken ct) {
     var homeDir = await GnuPgConfigManager.TryResolveHomeDirectoryAsync(ct).ConfigureAwait(false) ??
-                  throw new PfwException(PfwErrorCode.GpgConfNotFound);
+                  throw new CodedException(ErrorCode.GpgConfNotFound);
     var existing = await GnuPgConfigManager.ReadConfiguredPinentryAsync(homeDir, ct).ConfigureAwait(false);
     var overwrite = options.AssumeYes;
     if (existing is not null &&

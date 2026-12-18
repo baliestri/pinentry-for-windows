@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 using PinentryForWindows.Linux.Relay;
 using PinentryForWindows.Linux.Security;
@@ -18,7 +19,7 @@ internal static class RelayConfigureCommand {
 
   public static async Task<int> RunAsync(string[] args, string defaultRelayDir, CancellationToken ct) {
     if (!TryParseOptions(args, defaultRelayDir, out var options)) {
-      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw-relay configure --help");
+      PfwErrorReporter.Report(ErrorCode.InvalidOption, fix: "pfw-relay configure --help");
       return 2;
     }
 
@@ -56,7 +57,7 @@ internal static class RelayConfigureCommand {
                              true, options.AssumeYes);
     if (activatePinentry) {
       var homeDir = await RelayDoctorCommand.TryResolveGpgHomeAsync(ct).ConfigureAwait(false) ??
-                    throw new PfwException(PfwErrorCode.GpgConfNotFound);
+                    throw new CodedException(ErrorCode.GpgConfNotFound);
       await RelayDoctorCommand.ConfigureLinuxPinentryAsync(homeDir, RelayExecutable.Path, ct).ConfigureAwait(false);
       AnsiConsole.MarkupLine("[green]Configured WSL gpg-agent.conf.[/]");
     }
@@ -168,5 +169,6 @@ internal static class RelayConfigureCommand {
     bool RevokedOnWindows = false,
     bool AssumeYes = false,
     string? BrokerCertificatePath = null,
-    string? AgentSocketPath = null);
+    string? AgentSocketPath = null
+  );
 }

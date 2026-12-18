@@ -1,7 +1,7 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cli;
 
@@ -19,7 +19,7 @@ public sealed class PinentryDiagnosticsTests {
     Assert.Equal(BROKER_DIRECTORY, BrokerProcessManager.LegacyAutostartDirectory(command, _executable));
 
     var check = PinentryDiagnostics.AutostartCheck(command, _executable);
-    Assert.Equal(PfwErrorCode.AutostartEntryInvalid, check.Code);
+    Assert.Equal(ErrorCode.AutostartEntryInvalid, check.Code);
     Assert.NotNull(check.FixDescription);
   }
 
@@ -42,7 +42,7 @@ public sealed class PinentryDiagnosticsTests {
   [Fact]
   public void Missing_executable_is_still_reported() {
     var check = PinentryDiagnostics.AutostartCheck(@"""C:\missing\pfw.exe"" broker start ""C:\Data""", _executable);
-    Assert.Equal(PfwErrorCode.AutostartEntryInvalid, check.Code);
+    Assert.Equal(ErrorCode.AutostartEntryInvalid, check.Code);
     Assert.Contains("missing executable", check.Details, StringComparison.Ordinal);
   }
 }

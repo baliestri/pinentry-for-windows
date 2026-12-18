@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Windows.Broker;
@@ -21,7 +22,7 @@ internal sealed class BrokerIdentity(string directory) {
   public X509Certificate2 GetOrCreateServerCertificate() {
     Directory.CreateDirectory(directory);
     if (File.Exists(PrivatePath) != File.Exists(PublicPath)) {
-      throw new PfwException(PfwErrorCode.BrokerIdentityDamaged,
+      throw new CodedException(ErrorCode.BrokerIdentityDamaged,
         $"only one of broker.cer and broker.key.dpapi exists in {directory}");
     }
 
@@ -33,7 +34,7 @@ internal sealed class BrokerIdentity(string directory) {
     byte[] clear;
     try { clear = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser); }
     catch (CryptographicException error) {
-      throw new PfwException(PfwErrorCode.BrokerIdentityDamaged, null, error);
+      throw new CodedException(ErrorCode.BrokerIdentityDamaged, null, error);
     }
 
     try {
@@ -47,10 +48,10 @@ internal sealed class BrokerIdentity(string directory) {
       }
 
       certificate.Dispose();
-      throw new PfwException(PfwErrorCode.BrokerIdentityDamaged);
+      throw new CodedException(ErrorCode.BrokerIdentityDamaged);
     }
     catch (CryptographicException error) {
-      throw new PfwException(PfwErrorCode.BrokerIdentityDamaged, null, error);
+      throw new CodedException(ErrorCode.BrokerIdentityDamaged, null, error);
     }
     finally { CryptographicOperations.ZeroMemory(clear); }
   }
@@ -62,7 +63,7 @@ internal sealed class BrokerIdentity(string directory) {
   public void RenewServerCertificate() {
     if (!File.Exists(PrivatePath) ||
         !File.Exists(PublicPath)) {
-      throw new PfwException(PfwErrorCode.BrokerIdentityMissing, $"no broker identity was found in {directory}");
+      throw new CodedException(ErrorCode.BrokerIdentityMissing, $"no broker identity was found in {directory}");
     }
 
     WriteNewIdentity();
@@ -74,7 +75,7 @@ internal sealed class BrokerIdentity(string directory) {
       return null;
     }
 
-    using var certificate = PfwCertificateFile.Load(PublicPath, PfwErrorCode.BrokerIdentityDamaged);
+    using var certificate = PfwCertificateFile.Load(PublicPath, ErrorCode.BrokerIdentityDamaged);
     return certificate.NotAfter.ToUniversalTime();
   }
 
@@ -150,7 +151,7 @@ internal sealed class BrokerIdentity(string directory) {
     if (origin.Length is < 5 or > 80 ||
         !origin.StartsWith("wsl:", StringComparison.Ordinal) ||
         origin.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not (':' or '-' or '_' or '.'))) {
-      throw new PfwException(PfwErrorCode.InvalidOrigin);
+      throw new CodedException(ErrorCode.InvalidOrigin);
     }
 
     using var certificate = PfwCertificateFile.Load(certificatePath);
@@ -162,7 +163,7 @@ internal sealed class BrokerIdentity(string directory) {
 
     if (File.Exists(publicPath) ||
         File.Exists(originPath)) {
-      throw new PfwException(PfwErrorCode.ClientAlreadyPaired);
+      throw new CodedException(ErrorCode.ClientAlreadyPaired);
     }
 
     File.WriteAllBytes(publicPath, certificate.Export(X509ContentType.Cert));
@@ -191,7 +192,7 @@ internal sealed class BrokerIdentity(string directory) {
         ? origin + "#" + fingerprint
         : null;
     }
-    catch (Exception error) when (error is IOException or CryptographicException or PfwException) {
+    catch (Exception error) when (error is IOException or CryptographicException or CodedException) {
       // An expired or unreadable pairing is a refusal, never an error the peer could observe.
       return null;
     }
@@ -243,7 +244,7 @@ internal sealed class BrokerIdentity(string directory) {
     if (!File.Exists(publicPath) ||
         !File.Exists(originPath) ||
         !CryptographicOperations.FixedTimeEquals(File.ReadAllBytes(publicPath), certificate.RawData)) {
-      throw new PfwException(PfwErrorCode.ClientNotPaired);
+      throw new CodedException(ErrorCode.ClientNotPaired);
     }
 
     File.WriteAllText(ApprovalPath(fingerprint, approval), content, Encoding.UTF8);
@@ -330,7 +331,7 @@ internal sealed class BrokerIdentity(string directory) {
     var now = DateTime.UtcNow;
     if (certificate.NotBefore.ToUniversalTime() > now ||
         certificate.NotAfter.ToUniversalTime() <= now) {
-      throw new PfwException(PfwErrorCode.CertificateNotValid);
+      throw new CodedException(ErrorCode.CertificateNotValid);
     }
   }
 }

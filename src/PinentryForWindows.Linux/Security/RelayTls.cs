@@ -6,14 +6,15 @@ using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Contracts.Protocols;
 
 namespace PinentryForWindows.Linux.Security;
 
 [SupportedOSPlatform("linux")]
 internal static class RelayTls {
-  public readonly static SslApplicationProtocol GpgAgentExtraProtocol = new("pfw-gpg-agent-extra/1");
-  public readonly static SslApplicationProtocol SshAgentProtocol = new("pfw-ssh-agent/1");
+  public readonly static SslApplicationProtocol GpgAgentExtraProtocol = new(KnownProtocols.GPG_AGENT_EXTRA);
+  public readonly static SslApplicationProtocol SshAgentProtocol = new(KnownProtocols.SSH_AGENT);
 
   public static async Task<SslStream> AuthenticateAsync(Stream transport, RelayIdentity identity,
     X509Certificate2 clientCertificate, CancellationToken ct, SslApplicationProtocol? applicationProtocol = null) {
@@ -45,7 +46,7 @@ internal static class RelayTls {
       await stream.AuthenticateAsClientAsync(options, ct).ConfigureAwait(false);
       if (applicationProtocol is not null &&
           stream.NegotiatedApplicationProtocol != applicationProtocol.Value) {
-        throw new PfwException(RefusedProtocolCode(applicationProtocol.Value));
+        throw new CodedException(RefusedProtocolCode(applicationProtocol.Value));
       }
 
       return stream;
@@ -60,11 +61,11 @@ internal static class RelayTls {
       // alert reliably, so a requested protocol and no certificate identify it.
       var code = applicationProtocol is not null && !certificateReceived
         ? RefusedProtocolCode(applicationProtocol.Value)
-        : PfwErrorCode.TlsHandshakeFailed;
-      throw new PfwException(pinRejected ? PfwErrorCode.BrokerMismatch : code, null, error);
+        : ErrorCode.TlsHandshakeFailed;
+      throw new CodedException(pinRejected ? ErrorCode.BrokerMismatch : code, null, error);
     }
   }
 
-  private static PfwErrorCode RefusedProtocolCode(SslApplicationProtocol protocol)
-    => protocol == SshAgentProtocol ? PfwErrorCode.SshForwardingDisabled : PfwErrorCode.AgentForwardingDisabled;
+  private static ErrorCode RefusedProtocolCode(SslApplicationProtocol protocol)
+    => protocol == SshAgentProtocol ? ErrorCode.SshForwardingDisabled : ErrorCode.AgentForwardingDisabled;
 }

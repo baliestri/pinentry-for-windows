@@ -1,6 +1,7 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
@@ -34,7 +35,7 @@ internal static class PinentryCli {
       case ["client", ..]:
         return RunClient(args[1..]);
       default:
-        PfwErrorReporter.Report(PfwErrorCode.UnknownCommand, fix: "pfw --help");
+        PfwErrorReporter.Report(ErrorCode.UnknownCommand, fix: "pfw --help");
         CliConsole.WriteHelp(productVersion, Console.Error);
         return 2;
     }
@@ -49,7 +50,7 @@ internal static class PinentryCli {
         case "--yes":
         case "-y": assumeYes = true; break;
         default:
-          PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw doctor --help");
+          PfwErrorReporter.Report(ErrorCode.InvalidOption, fix: "pfw doctor --help");
           return 2;
       }
 
@@ -58,7 +59,7 @@ internal static class PinentryCli {
 
   private static async Task<int> RunCacheClearAsync(string[] tail, CancellationToken ct) {
     if (tail.Length > 1) {
-      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, "cache clear accepts at most one argument",
+      PfwErrorReporter.Report(ErrorCode.InvalidOption, "cache clear accepts at most one argument",
         "pfw cache --help");
       return 2;
     }
@@ -75,7 +76,7 @@ internal static class PinentryCli {
         new NativeWebAuthnPrf()).ClearAllAsync(ct).ConfigureAwait(false);
     }
     else {
-      PfwErrorReporter.Report(PfwErrorCode.InvalidValue, "the argument is neither a 40-digit keygrip nor a directory",
+      PfwErrorReporter.Report(ErrorCode.InvalidValue, "the argument is neither a 40-digit keygrip nor a directory",
         "pfw cache --help");
       return 2;
     }
@@ -162,7 +163,7 @@ internal static class PinentryCli {
 
     return 0;
 
-    void ReportAndLog(PfwErrorCode code) {
+    void ReportAndLog(ErrorCode code) {
       PfwErrorReporter.Report(code);
       errorLog.Write(code);
     }
@@ -171,26 +172,26 @@ internal static class PinentryCli {
   private static void ReportBrokerUsage(string[] tail) {
     if (tail.Contains("--gpg-extra-socket", StringComparer.Ordinal) &&
         !tail.Contains("--enable-gpg-agent", StringComparer.Ordinal)) {
-      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, "--gpg-extra-socket requires --enable-gpg-agent",
+      PfwErrorReporter.Report(ErrorCode.InvalidOption, "--gpg-extra-socket requires --enable-gpg-agent",
         "pfw broker --help");
       return;
     }
 
     if (tail.Contains("--ssh-agent-pipe", StringComparer.Ordinal)) {
-      PfwErrorReporter.Report(PfwErrorCode.InvalidOption,
+      PfwErrorReporter.Report(ErrorCode.InvalidOption,
         "--ssh-agent-pipe requires --enable-ssh-agent and the name of a local pipe", "pfw broker --help");
       return;
     }
 
     PfwErrorReporter.Report(
       tail is ["init" or "renew" or "reset" or "run" or "start" or "stop" or "status" or "autostart" or "vm-id", ..]
-        ? PfwErrorCode.InvalidOption
-        : PfwErrorCode.UnknownCommand, fix: "pfw broker --help");
+        ? ErrorCode.InvalidOption
+        : ErrorCode.UnknownCommand, fix: "pfw broker --help");
   }
 
   private static int RunClient(string[] tail) {
     if (!TryExtractOptionalBrokerDir(tail, out var brokerDir, out var positional)) {
-      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, "--broker-dir needs a directory", "pfw client --help");
+      PfwErrorReporter.Report(ErrorCode.InvalidOption, "--broker-dir needs a directory", "pfw client --help");
       return 2;
     }
 
@@ -239,8 +240,8 @@ internal static class PinentryCli {
             or "revoke-ssh",
             ..
           ]
-            ? PfwErrorCode.InvalidOption
-            : PfwErrorCode.UnknownCommand, fix: "pfw client --help");
+            ? ErrorCode.InvalidOption
+            : ErrorCode.UnknownCommand, fix: "pfw client --help");
         return 2;
     }
   }

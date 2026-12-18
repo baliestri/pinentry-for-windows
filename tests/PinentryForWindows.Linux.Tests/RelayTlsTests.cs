@@ -8,7 +8,7 @@ using System.Runtime.Versioning;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Linux.Security;
 using PinentryForWindows.Tests.Shared;
 
@@ -18,27 +18,27 @@ public sealed class RelayTlsTests {
   [Fact]
   public async Task Broker_with_another_certificate_is_reported_as_a_mismatch() {
     if (OperatingSystem.IsLinux()) {
-      await VerifyAsync(false, RelayTls.GpgAgentExtraProtocol, PfwErrorCode.BrokerMismatch);
+      await VerifyAsync(false, RelayTls.GpgAgentExtraProtocol, ErrorCode.BrokerMismatch);
     }
   }
 
   [Fact]
   public async Task Pinned_broker_without_the_agent_protocol_is_reported_as_forwarding_disabled() {
     if (OperatingSystem.IsLinux()) {
-      await VerifyAsync(true, new SslApplicationProtocol("pfw-pinentry/1"), PfwErrorCode.AgentForwardingDisabled);
+      await VerifyAsync(true, new SslApplicationProtocol("pfw-pinentry/1"), ErrorCode.AgentForwardingDisabled);
     }
   }
 
   [Fact]
   public async Task Pinned_broker_without_the_ssh_protocol_is_reported_as_ssh_forwarding_disabled() {
     if (OperatingSystem.IsLinux()) {
-      await VerifyAsync(true, RelayTls.GpgAgentExtraProtocol, PfwErrorCode.SshForwardingDisabled,
+      await VerifyAsync(true, RelayTls.GpgAgentExtraProtocol, ErrorCode.SshForwardingDisabled,
         RelayTls.SshAgentProtocol);
     }
   }
 
   [SupportedOSPlatform("linux")]
-  private static async Task VerifyAsync(bool pinPresented, SslApplicationProtocol offered, PfwErrorCode expected,
+  private static async Task VerifyAsync(bool pinPresented, SslApplicationProtocol offered, ErrorCode expected,
     SslApplicationProtocol? requested = null) {
     var ct = TestContext.Current.CancellationToken;
     var directory = Directory.CreateTempSubdirectory("pfw-relay-tls-").FullName;
@@ -58,7 +58,7 @@ public sealed class RelayTlsTests {
       using var tcp = new TcpClient();
       await tcp.ConnectAsync((IPEndPoint)listener.LocalEndpoint, ct).ConfigureAwait(false);
       using var client = identity.LoadClientCertificate();
-      await PfwAssert.ThrowsAsync(expected, () => RelayTls.AuthenticateAsync(tcp.GetStream(), identity, client, ct,
+      await ErrorAssert.ThrowsAsync(expected, () => RelayTls.AuthenticateAsync(tcp.GetStream(), identity, client, ct,
         requested ?? RelayTls.GpgAgentExtraProtocol)).ConfigureAwait(false);
       _ = await Record.ExceptionAsync(() => server).ConfigureAwait(false);
     }

@@ -3,13 +3,13 @@
 
 using System.Diagnostics;
 using System.IO.Pipes;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Core.Abstractions;
-using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Diagnostics;
 
 namespace PinentryForWindows.Windows.Ui;
 
-internal sealed class UiCoordinator(Action<PfwErrorCode> reportError) : IPinentryUi {
+internal sealed class UiCoordinator(Action<ErrorCode> reportError) : IPinentryUi {
   public ValueTask<PasswordPromptResult?> PromptAsync(PromptRequest request, CancellationToken ct) {
     VerboseLog.Write(VerboseEvent.PromptQueued);
     var task = Task.Run(() =>
@@ -27,9 +27,9 @@ internal sealed class UiCoordinator(Action<PfwErrorCode> reportError) : IPinentr
       catch (Exception error) when (error is not OperationCanceledException) {
         // The agent only receives an Assuan number, so the reason is reported here.
         reportError(error switch {
-          PfwException known => known.Code,
-          SecretTooLongException => PfwErrorCode.PassphraseTooLong,
-          var _ => PfwErrorCode.PromptHelperFailed
+          CodedException known => known.Code,
+          SecretTooLongException => ErrorCode.PassphraseTooLong,
+          var _ => ErrorCode.PromptHelperFailed
         });
         throw;
       }
@@ -46,7 +46,7 @@ internal sealed class UiCoordinator(Action<PfwErrorCode> reportError) : IPinentr
   private bool ShowDialog(DialogRequest request, CancellationToken ct) {
     try { return UiGate.Run(() => WindowsDialogService.Show(request, ct), ct); }
     catch (Exception error) when (error is not (OperationCanceledException or TimeoutException)) {
-      reportError(PfwErrorCode.WindowsSecurityFailed);
+      reportError(ErrorCode.WindowsSecurityFailed);
       throw;
     }
   }

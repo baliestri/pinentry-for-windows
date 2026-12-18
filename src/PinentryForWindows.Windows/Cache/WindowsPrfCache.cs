@@ -6,8 +6,8 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using AssuanLibrary.Protocol;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Core.Abstractions;
-using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Diagnostics;
 
 namespace PinentryForWindows.Windows.Cache;
@@ -15,7 +15,7 @@ namespace PinentryForWindows.Windows.Cache;
 internal sealed class WindowsPrfCache(
   string directory,
   IPrfProvider provider,
-  Action<PfwErrorCode>? reportError = null
+  Action<ErrorCode>? reportError = null
 ) : IPinentryCache {
   private const int MAX_SECRET = 4096;
   private readonly static byte[] _magic = "PFW3"u8.ToArray();
@@ -143,7 +143,7 @@ internal sealed class WindowsPrfCache(
   // The session goes on without the cache, so this is the only trace the user gets.
   private void ReportUnavailable(CancellationToken ct) {
     if (!ct.IsCancellationRequested) {
-      reportError?.Invoke(PfwErrorCode.HelloCacheUnavailable);
+      reportError?.Invoke(ErrorCode.HelloCacheUnavailable);
     }
   }
 

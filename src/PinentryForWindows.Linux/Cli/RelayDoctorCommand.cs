@@ -7,6 +7,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 using PinentryForWindows.Linux.Relay;
 using PinentryForWindows.Linux.Security;
@@ -83,7 +84,7 @@ internal static class RelayDoctorCommand {
     if (string.Equals(relayDir, "/mnt", StringComparison.Ordinal) ||
         relayDir.StartsWith("/mnt/", StringComparison.Ordinal)) {
       checks.Add(new DoctorCheck("RELAY IDENTITY", "directory", DoctorSeverity.Fail,
-        "must live on the Linux filesystem, not under /mnt/", Code: PfwErrorCode.RelayPermissionsTooBroad));
+        "must live on the Linux filesystem, not under /mnt/", Code: ErrorCode.RelayPermissionsTooBroad));
       return;
     }
 
@@ -97,7 +98,7 @@ internal static class RelayDoctorCommand {
         {
           identity.Create();
           return Task.CompletedTask;
-        }, PfwErrorCode.RelayIdentityMissing));
+        }, ErrorCode.RelayIdentityMissing));
       return;
     }
 
@@ -119,9 +120,9 @@ internal static class RelayDoctorCommand {
           File.SetUnixFileMode(identity.PrivateKeyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
           return Task.CompletedTask;
         },
-      keyModeOk && dirModeOk ? null : PfwErrorCode.RelayPermissionsTooBroad));
+      keyModeOk && dirModeOk ? null : ErrorCode.RelayPermissionsTooBroad));
 
-    AddCertCheck(checks, "client certificate", identity.PublicCertificatePath, PfwErrorCode.RelayCertificateExpired,
+    AddCertCheck(checks, "client certificate", identity.PublicCertificatePath, ErrorCode.RelayCertificateExpired,
       "Renew expired client certificate",
       _ =>
       {
@@ -131,15 +132,15 @@ internal static class RelayDoctorCommand {
 
     var brokerCertPath = Path.Combine(relayDir, "broker.cer");
     if (File.Exists(brokerCertPath)) {
-      AddCertCheck(checks, "pinned broker certificate", brokerCertPath, PfwErrorCode.PinnedBrokerExpired);
+      AddCertCheck(checks, "pinned broker certificate", brokerCertPath, ErrorCode.PinnedBrokerExpired);
     }
     else {
       checks.Add(new DoctorCheck("RELAY IDENTITY", "pinned broker certificate", DoctorSeverity.Warn,
-        "not pinned yet (run: pfw-relay identity trust-broker <broker.cer>)", Code: PfwErrorCode.BrokerNotPinned));
+        "not pinned yet (run: pfw-relay identity trust-broker <broker.cer>)", Code: ErrorCode.BrokerNotPinned));
     }
   }
 
-  private static void AddCertCheck(List<DoctorCheck> checks, string name, string certPath, PfwErrorCode expiredCode,
+  private static void AddCertCheck(List<DoctorCheck> checks, string name, string certPath, ErrorCode expiredCode,
     string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null) {
     try {
       using var cert = X509CertificateLoader.LoadCertificateFromFile(certPath);
@@ -159,7 +160,7 @@ internal static class RelayDoctorCommand {
     }
     catch (Exception error) when (error is IOException or CryptographicException or UnauthorizedAccessException) {
       checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Fail, "certificate file could not be read",
-        Code: PfwErrorCode.CertificateUnreadable));
+        Code: ErrorCode.CertificateUnreadable));
     }
   }
 
@@ -167,7 +168,7 @@ internal static class RelayDoctorCommand {
     var homeDir = await TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
     if (homeDir is null) {
       checks.Add(new DoctorCheck("WSL GNUPG", "gpgconf", DoctorSeverity.Warn, "not found in PATH",
-        Code: PfwErrorCode.GpgConfNotFound));
+        Code: ErrorCode.GpgConfNotFound));
       return;
     }
 
@@ -478,5 +479,6 @@ internal static class RelayDoctorCommand {
     string Details,
     string? FixDescription = null,
     Func<CancellationToken, Task>? FixAsync = null,
-    PfwErrorCode? Code = null);
+    ErrorCode? Code = null
+  );
 }

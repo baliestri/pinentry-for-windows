@@ -4,7 +4,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Linux.Security;
 using PinentryForWindows.Tests.Shared;
 
@@ -72,10 +72,10 @@ public sealed class RelayIdentityTests {
   [SupportedOSPlatform("linux")]
   private static void VerifyRenewal(string directory) {
     var identity = new RelayIdentity(directory);
-    PfwAssert.Throws(PfwErrorCode.RelayIdentityMissing, identity.Renew);
+    ErrorAssert.Throws(ErrorCode.RelayIdentityMissing, identity.Renew);
     identity.Create();
-    PfwAssert.Throws(PfwErrorCode.RelayIdentityExists, identity.Create);
-    PfwAssert.Throws(PfwErrorCode.BrokerNotPinned, identity.EnsureReadyToConnect);
+    ErrorAssert.Throws(ErrorCode.RelayIdentityExists, identity.Create);
+    ErrorAssert.Throws(ErrorCode.BrokerNotPinned, identity.EnsureReadyToConnect);
     using var trusted = CreateBroker();
     using var renewedBroker = CreateBroker();
     var trustedPath = Path.Combine(directory, "server.cer");
@@ -97,7 +97,7 @@ public sealed class RelayIdentityTests {
     Assert.Empty(Directory.EnumerateFiles(directory, "*.new"));
 
     // A renewed broker is only accepted through an explicit replacement.
-    PfwAssert.Throws(PfwErrorCode.AnotherBrokerPinned, () => identity.TrustBroker(renewedBrokerPath));
+    ErrorAssert.Throws(ErrorCode.AnotherBrokerPinned, () => identity.TrustBroker(renewedBrokerPath));
     identity.TrustBroker(renewedBrokerPath, true);
     Assert.True(identity.IsTrustedBroker(renewedBroker));
     Assert.False(identity.IsTrustedBroker(trusted));

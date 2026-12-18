@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.Win32;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
@@ -62,7 +63,7 @@ internal static class PinentryDiagnostics {
         helloAvailable
           ? "platform authenticator available (PRF verified only when used)"
           : "platform authenticator unavailable; persistent cache disabled",
-        Code: helloAvailable ? null : PfwErrorCode.HelloCacheUnavailable),
+        Code: helloAvailable ? null : ErrorCode.HelloCacheUnavailable),
       new("ENVIRONMENT", "cache directory", DoctorSeverity.Ok, PinentryPaths.DataDirectory)
     };
 
@@ -77,7 +78,7 @@ internal static class PinentryDiagnostics {
     var homeDir = await GnuPgConfigManager.TryResolveHomeDirectoryAsync(ct).ConfigureAwait(false);
     if (homeDir is null) {
       checks.Add(new DoctorCheck("GNUPG", "gpgconf", DoctorSeverity.Warn,
-        "not found in PATH — install GnuPG to configure pinentry", Code: PfwErrorCode.GpgConfNotFound));
+        "not found in PATH — install GnuPG to configure pinentry", Code: ErrorCode.GpgConfNotFound));
       return;
     }
 
@@ -107,9 +108,9 @@ internal static class PinentryDiagnostics {
       clients = identity.ClientPairings();
     }
     catch (Exception error) when (error is IOException or CryptographicException or UnauthorizedAccessException
-                                    or PfwException) {
+                                    or CodedException) {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "certificates", DoctorSeverity.Fail, "could not be read",
-        Code: PfwErrorCode.BrokerIdentityDamaged));
+        Code: ErrorCode.BrokerIdentityDamaged));
       return;
     }
 
@@ -119,7 +120,7 @@ internal static class PinentryDiagnostics {
       return;
     }
 
-    AddCertificateCheck(checks, "broker certificate", brokerExpiry.Value, PfwErrorCode.BrokerCertificateExpired,
+    AddCertificateCheck(checks, "broker certificate", brokerExpiry.Value, ErrorCode.BrokerCertificateExpired,
       "Renew expired broker certificate",
       _ =>
       {
@@ -136,13 +137,13 @@ internal static class PinentryDiagnostics {
         ? "registered in HKLM"
         : "not registered — run elevated: reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Virtualization\\GuestCommunicationServices\\" +
           HyperVEndpoint.ServiceId + "\" /v ElementName /t REG_SZ /d \"PinentryForWindows Broker\" /f",
-      Code: hyperVRegistered ? null : PfwErrorCode.HyperVServiceNotRegistered));
+      Code: hyperVRegistered ? null : ErrorCode.HyperVServiceNotRegistered));
 
     AddBrokerProcessAndAutostartChecks(checks, brokerDir);
     if (new BrokerErrorLog(brokerDir).ReadLast() is { } last) {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "last broker error", DoctorSeverity.Info,
         $"{last.TimeUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}: " +
-        PfwErrorCatalog.Get(last.Code).Title, Code: last.Code));
+        ErrorCatalog.Get(last.Code).Title, Code: last.Code));
     }
 
     if (clients.Any(static client => client.AgentApproved)) {
@@ -150,7 +151,7 @@ internal static class PinentryDiagnostics {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "S.gpg-agent.extra",
         extraSocket is not null ? DoctorSeverity.Ok : DoctorSeverity.Warn,
         extraSocket ?? "could not resolve agent-extra-socket via gpgconf",
-        Code: extraSocket is null ? PfwErrorCode.GpgConfFailed : null));
+        Code: extraSocket is null ? ErrorCode.GpgConfFailed : null));
     }
 
     if (clients.Any(static client => client.SshApproved)) {
@@ -163,7 +164,7 @@ internal static class PinentryDiagnostics {
       ? new DoctorCheck("WSL2 BRIDGE", "ssh-agent pipe", DoctorSeverity.Ok, $"{pipeName} is available")
       : new DoctorCheck("WSL2 BRIDGE", "ssh-agent pipe", DoctorSeverity.Warn,
         $"{pipeName} was not found; with GnuPG, set enable-win32-openssh-support in gpg-agent.conf",
-        Code: PfwErrorCode.SshAgentUnavailable);
+        Code: ErrorCode.SshAgentUnavailable);
 
   private static void AddClientChecks(List<DoctorCheck> checks, IReadOnlyList<ClientPairing> clients,
     string brokerDir) {
@@ -176,7 +177,7 @@ internal static class PinentryDiagnostics {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "gpg-agent forwarding", DoctorSeverity.Warn,
         "off, but a client is approved for it; run pfw broker stop, then pfw broker start --enable-gpg-agent " +
         "(for sign-in: pfw broker autostart enable --enable-gpg-agent)",
-        Code: PfwErrorCode.AgentForwardingDisabled));
+        Code: ErrorCode.AgentForwardingDisabled));
     }
 
     if (brokerRunning &&
@@ -185,7 +186,7 @@ internal static class PinentryDiagnostics {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "ssh-agent forwarding", DoctorSeverity.Warn,
         "off, but a client is approved for it; restart the broker with --enable-ssh-agent " +
         "(for sign-in: add it to pfw broker autostart enable)",
-        Code: PfwErrorCode.SshForwardingDisabled));
+        Code: ErrorCode.SshForwardingDisabled));
     }
 
     foreach (var (origin, expiry, agentApproved, sshApproved) in clients) {
@@ -195,17 +196,17 @@ internal static class PinentryDiagnostics {
         (false, true) => " (ssh-agent)",
         var _ => string.Empty
       };
-      AddCertificateCheck(checks, $"client {origin}{suffix}", expiry, PfwErrorCode.RelayCertificateExpired);
+      AddCertificateCheck(checks, $"client {origin}{suffix}", expiry, ErrorCode.RelayCertificateExpired);
       if (agentEnabled && !agentApproved) {
         checks.Add(new DoctorCheck("WSL2 BRIDGE", $"gpg-agent {origin}", DoctorSeverity.Info,
           "pinentry only; to also allow gpg-agent: pfw client approve-agent <client.cer>",
-          Code: PfwErrorCode.ClientRejectedNoAgentAccess));
+          Code: ErrorCode.ClientRejectedNoAgentAccess));
       }
 
       if (sshEnabled && !sshApproved) {
         checks.Add(new DoctorCheck("WSL2 BRIDGE", $"ssh-agent {origin}", DoctorSeverity.Info,
           "cannot use the Windows SSH keys; to allow it: pfw client approve-ssh <client.cer>",
-          Code: PfwErrorCode.ClientRejectedNoSshAccess));
+          Code: ErrorCode.ClientRejectedNoSshAccess));
       }
     }
   }
@@ -247,7 +248,7 @@ internal static class PinentryDiagnostics {
         {
           BrokerProcessManager.EnableAutostart(legacyDirectory, new BrokerOptions());
           return Task.CompletedTask;
-        }, PfwErrorCode.AutostartEntryInvalid);
+        }, ErrorCode.AutostartEntryInvalid);
     }
 
     var exePath = ExtractQuotedPrefix(autostart);
@@ -262,11 +263,11 @@ internal static class PinentryDiagnostics {
     return new DoctorCheck("WSL2 BRIDGE", "autostart", valid ? DoctorSeverity.Ok : DoctorSeverity.Warn,
       valid ? "configured in HKCU Run" : $"points to missing executable ({exePath})",
       valid ? null : "Disable broken HKCU broker autostart entry",
-      fixAutostart, valid ? null : PfwErrorCode.AutostartEntryInvalid);
+      fixAutostart, valid ? null : ErrorCode.AutostartEntryInvalid);
   }
 
   private static void AddCertificateCheck(List<DoctorCheck> checks, string name, DateTime expiry,
-    PfwErrorCode expiredCode, string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null) {
+    ErrorCode expiredCode, string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null) {
     var now = DateTime.UtcNow;
     var date = expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     if (CertificateLifetime.IsExpired(expiry, now)) {
@@ -434,5 +435,5 @@ internal static class PinentryDiagnostics {
     string Details,
     string? FixDescription = null,
     Func<CancellationToken, Task>? FixAsync = null,
-    PfwErrorCode? Code = null);
+    ErrorCode? Code = null);
 }

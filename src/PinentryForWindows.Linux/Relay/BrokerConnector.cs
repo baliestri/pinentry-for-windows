@@ -6,7 +6,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Linux.Diagnostics;
 using PinentryForWindows.Linux.Security;
 using PinentryForWindows.Linux.Transport;
@@ -41,7 +41,7 @@ internal static class BrokerConnector {
       socket.Dispose();
       if (error is OperationCanceledException &&
           !ct.IsCancellationRequested) {
-        throw new PfwException(PfwErrorCode.TlsHandshakeFailed, "the broker did not finish the TLS handshake in time",
+        throw new CodedException(ErrorCode.TlsHandshakeFailed, "the broker did not finish the TLS handshake in time",
           error);
       }
 
@@ -56,7 +56,7 @@ internal static class BrokerConnector {
       ct.ThrowIfCancellationRequested();
       var remaining = _connectionBudget - elapsed.Elapsed;
       if (remaining <= TimeSpan.Zero) {
-        throw new PfwException(PfwErrorCode.BrokerUnreachable, null, lastError);
+        throw new CodedException(ErrorCode.BrokerUnreachable, null, lastError);
       }
 
       try { return VsockConnector.Connect(PORT, remaining < _attemptTimeout ? remaining : _attemptTimeout, ct); }

@@ -136,10 +136,14 @@
         "type": "Project",
         "dependencies": {
           "AssuanLibrary": "[2.1.0, )",
+          "PinentryForWindows.Contracts": "[1.0.0, )",
           "PinentryForWindows.Core": "[1.0.0, )",
           "Spectre.Console": "[0.57.2, )",
           "System.Security.Cryptography.ProtectedData": "[11.0.1, )"
         }
+      },
+      "pinentryforwindows.contracts": {
+        "type": "Project"
       },
       "pinentryforwindows.core": {
         "type": "Project",

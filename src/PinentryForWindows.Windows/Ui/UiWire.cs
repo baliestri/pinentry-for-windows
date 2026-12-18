@@ -5,8 +5,8 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using AssuanLibrary.Protocol;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Core.Abstractions;
-using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Windows.Ui;
 
@@ -117,7 +117,7 @@ internal static class UiWire {
 
     if (header[4] == 2 &&
         length == 0) {
-      throw new PfwException(PfwErrorCode.WindowsSecurityFailed);
+      throw new CodedException(ErrorCode.WindowsSecurityFailed);
     }
 
     if (header[4] == 3 &&

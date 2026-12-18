@@ -5,7 +5,7 @@ using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Linux.Transport;
 
@@ -31,7 +31,7 @@ internal static unsafe partial class VsockConnector {
       var error = new SocketException(code);
       // Retrying cannot help when the kernel has no AF_VSOCK, as on WSL1.
       throw code is EINVAL or EPROTONOSUPPORT or ESOCKTNOSUPPORT or EAFNOSUPPORT
-        ? new PfwException(PfwErrorCode.VsockUnavailable, null, error)
+        ? new CodedException(ErrorCode.VsockUnavailable, null, error)
         : error;
     }
 

@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 using PinentryForWindows.Linux.Security;
 
@@ -75,7 +76,7 @@ internal static partial class AgentServiceManager {
     // Without this check, the readiness probe would reach the other listener and report success.
     if (GnuPgForwarding.IsListening(fullSocketPath) ||
         sshSocketPath is not null && GnuPgForwarding.IsListening(sshSocketPath)) {
-      throw new PfwException(PfwErrorCode.SocketInUse);
+      throw new CodedException(ErrorCode.SocketInUse);
     }
 
     var record = await LaunchAsync(fullRelayDir, fullSocketPath, sshSocketPath, ct).ConfigureAwait(false);
@@ -83,7 +84,7 @@ internal static partial class AgentServiceManager {
     WriteSshHint(record.SshSocketPath);
     if (!identity.IsBrokerPinned) {
       // The relay picks the pin up on the next connection, so starting before pairing stays possible.
-      PfwErrorReporter.Report(PfwErrorCode.BrokerNotPinned,
+      PfwErrorReporter.Report(ErrorCode.BrokerNotPinned,
         "the relay is running, but connections will fail until a broker certificate is pinned");
     }
 
@@ -119,7 +120,7 @@ internal static partial class AgentServiceManager {
       start.ArgumentList.Add("--ssh");
     }
 
-    using var process = Process.Start(start) ?? throw new PfwException(PfwErrorCode.AgentRelayStartFailed);
+    using var process = Process.Start(start) ?? throw new CodedException(ErrorCode.AgentRelayStartFailed);
     var record = new AgentPidRecord(process.Id, fullSocketPath, sshSocketPath);
 
     // The SSH socket is opened last, so it is the one that tells when the relay is ready.
@@ -131,7 +132,7 @@ internal static partial class AgentServiceManager {
           .ConfigureAwait(false);
       }
 
-      throw new PfwException(PfwErrorCode.AgentRelayStartFailed, process.HasExited
+      throw new CodedException(ErrorCode.AgentRelayStartFailed, process.HasExited
         ? string.Create(CultureInfo.InvariantCulture,
           $"the background process exited right away with code {process.ExitCode}; its own error is shown above")
         : "the background process did not open its socket within 3 seconds");
@@ -198,7 +199,7 @@ internal static partial class AgentServiceManager {
     var executable = RelayExecutable.Path;
     var unitPath = SystemdUnitPath();
     var unitDirectory = Path.GetDirectoryName(unitPath) ??
-                        throw new PfwException(PfwErrorCode.FileAccessFailed,
+                        throw new CodedException(ErrorCode.FileAccessFailed,
                           "the systemd user unit directory could not be determined");
     Directory.CreateDirectory(unitDirectory);
     // One unit serves both sockets, so installing again must not silently drop the SSH one.

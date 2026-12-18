@@ -11,6 +11,7 @@
     <File Path="THIRD_PARTY_NOTICES.md" />
   </Folder>
   <Folder Name="/Source/">
+    <Project Path="src/PinentryForWindows.Contracts/PinentryForWindows.Contracts.csproj" />
     <Project Path="src/PinentryForWindows.Core/PinentryForWindows.Core.csproj" />
     <Project Path="src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj" />
     <Project Path="src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj" />
@@ -22,6 +23,7 @@
     <File Path="tests/scripts/Test-InstallerWsl.sh" />
     <File Path="tests/scripts/Test-PinentryForWindows.ps1" />
     <File Path="tests/scripts/Test-ReleaseVersion.sh" />
+    <Project Path="tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj" />
     <Project Path="tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj" />
     <Project Path="tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj" />
     <Project Path="tests/PinentryForWindows.Windows.Tests/PinentryForWindows.Windows.Tests.csproj" />

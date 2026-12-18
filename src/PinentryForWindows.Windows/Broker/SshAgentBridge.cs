@@ -3,7 +3,7 @@
 
 using System.Buffers.Binary;
 using System.Net.Sockets;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Windows.Broker;
 
@@ -101,6 +101,6 @@ internal static class SshAgentBridge {
     try { await pending.WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None).ConfigureAwait(false); }
     catch (Exception error) when (error is OperationCanceledException or TimeoutException or IOException
                                     or InvalidDataException or SocketException or ObjectDisposedException
-                                    or PfwException) { }
+                                    or CodedException) { }
   }
 }

@@ -9,7 +9,7 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Storage.FileSystem;
 using Microsoft.Win32.SafeHandles;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Windows.Broker;
 
@@ -46,7 +46,7 @@ internal sealed class SshAgentConnector(string? explicitPipe = null) {
       await using var pipeScope = pipe.ConfigureAwait(false);
       for (var i = 0; i < messages.Count - 1; i++)
         if (!SshAgentMessage.IsSuccess(await AskAsync(pipe, messages[i]).ConfigureAwait(false))) {
-          throw new PfwException(PfwErrorCode.SshAgentUnavailable);
+          throw new CodedException(ErrorCode.SshAgentUnavailable);
         }
 
       return await AskAsync(pipe, messages[^1]).ConfigureAwait(false);
@@ -91,10 +91,10 @@ internal sealed class SshAgentConnector(string? explicitPipe = null) {
     try {
       await SshAgentMessage.WriteAsync(pipe, message, CancellationToken.None).ConfigureAwait(false);
       return await SshAgentMessage.ReadAsync(pipe, CancellationToken.None).ConfigureAwait(false) ??
-             throw new PfwException(PfwErrorCode.SshAgentUnavailable);
+             throw new CodedException(ErrorCode.SshAgentUnavailable);
     }
     catch (Exception error) when (error is IOException or InvalidDataException) {
-      throw new PfwException(PfwErrorCode.SshAgentUnavailable, null, error);
+      throw new CodedException(ErrorCode.SshAgentUnavailable, null, error);
     }
   }
 
@@ -121,7 +121,7 @@ internal sealed class SshAgentConnector(string? explicitPipe = null) {
         var _ => TimeSpan.Zero
       };
       if (TimeProvider.System.GetElapsedTime(started) >= timeout) {
-        throw new PfwException(PfwErrorCode.SshAgentUnavailable, null, new Win32Exception((int)error));
+        throw new CodedException(ErrorCode.SshAgentUnavailable, null, new Win32Exception((int)error));
       }
 
       await Task.Delay(Gap, ct).ConfigureAwait(false);
@@ -154,7 +154,7 @@ internal sealed class SshAgentConnector(string? explicitPipe = null) {
       var owner = pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
       return IsTrustedOwner(owner, user.User)
         ? pipe
-        : throw new PfwException(PfwErrorCode.SshAgentPipeUntrusted);
+        : throw new CodedException(ErrorCode.SshAgentPipeUntrusted);
     }
     catch {
       await pipe.DisposeAsync().ConfigureAwait(false);
@@ -165,6 +165,6 @@ internal sealed class SshAgentConnector(string? explicitPipe = null) {
   // The pipe may belong to the OpenSSH service, so a missing GnuPG is not the reason to report.
   private static async Task TryLaunchGpgAgentAsync(CancellationToken ct) {
     try { await GpgExtraSocketConnector.LaunchGpgAgentAsync(ct).ConfigureAwait(false); }
-    catch (PfwException) { }
+    catch (CodedException) { }
   }
 }

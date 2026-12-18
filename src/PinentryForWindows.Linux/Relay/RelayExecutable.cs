@@ -3,7 +3,7 @@
 
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Linux.Relay;
 
@@ -12,7 +12,7 @@ namespace PinentryForWindows.Linux.Relay;
 internal static partial class RelayExecutable {
   private const string LAUNCHER_VARIABLE = "PFW_RELAY_LAUNCHER";
 
-  public static string Path => TryGetPath() ?? throw new PfwException(PfwErrorCode.ExecutablePathUnavailable);
+  public static string Path => TryGetPath() ?? throw new CodedException(ErrorCode.ExecutablePathUnavailable);
 
   public static string? TryGetPath()
     => Resolve(Environment.GetEnvironmentVariable(LAUNCHER_VARIABLE), Environment.GetEnvironmentVariable("PATH"),

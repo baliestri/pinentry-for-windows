@@ -11,10 +11,11 @@
 
   <ItemGroup>
     <Compile Include="../Shared/Cli/*.cs" LinkBase="Cli" />
-    <Compile Include="../Shared/Errors/*.cs" LinkBase="Errors" />
+    <Compile Include="../Shared/Errors/PfwErrorReporter.cs;../Shared/Errors/PfwCertificateFile.cs" LinkBase="Errors" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../PinentryForWindows.Contracts/PinentryForWindows.Contracts.csproj" />
     <PackageReference Include="Spectre.Console" />
   </ItemGroup>
 

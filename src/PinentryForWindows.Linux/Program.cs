@@ -1,6 +1,7 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 using PinentryForWindows.Linux.Cli;
 using PinentryForWindows.Linux.Diagnostics;
@@ -8,7 +9,7 @@ using PinentryForWindows.Linux.Relay;
 using PinentryForWindows.Linux.Security;
 
 if (!OperatingSystem.IsLinux()) {
-  PfwErrorReporter.Report(PfwErrorCode.UnsupportedPlatform);
+  PfwErrorReporter.Report(ErrorCode.UnsupportedPlatform);
   return 1;
 }
 
@@ -52,7 +53,7 @@ try {
       await RelayRunner.RunAsync(new RelayIdentity(runDir), stop.Token).ConfigureAwait(false);
       return 0;
     default:
-      PfwErrorReporter.Report(PfwErrorCode.UnknownCommand, fix: "pfw-relay --help");
+      PfwErrorReporter.Report(ErrorCode.UnknownCommand, fix: "pfw-relay --help");
       RelayCliConsole.WriteHelp(productVersion, Console.Error);
       return 2;
   }
@@ -82,7 +83,7 @@ static async Task<int> RunDoctorAsync(string[] tail, string productVersion, Canc
       case "-y": assumeYes = true; break;
       case "--dir" when i + 1 < tail.Length: relayDir = tail[++i]; break;
       default:
-        PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw-relay doctor --help");
+        PfwErrorReporter.Report(ErrorCode.InvalidOption, fix: "pfw-relay doctor --help");
         return 2;
     }
 
@@ -91,7 +92,7 @@ static async Task<int> RunDoctorAsync(string[] tail, string productVersion, Canc
 
 static int RunIdentity(string[] tail) {
   if (!TryExtractOptionalDir(tail, out var relayDir, out var positional)) {
-    PfwErrorReporter.Report(PfwErrorCode.InvalidOption, "--dir needs a directory", "pfw-relay identity --help");
+    PfwErrorReporter.Report(ErrorCode.InvalidOption, "--dir needs a directory", "pfw-relay identity --help");
     return 2;
   }
 
@@ -133,15 +134,15 @@ static int RunIdentity(string[] tail) {
     }
     default:
       PfwErrorReporter.Report(positional is ["init" or "renew" or "trust-broker" or "remove", ..]
-        ? PfwErrorCode.InvalidOption
-        : PfwErrorCode.UnknownCommand, fix: "pfw-relay identity --help");
+        ? ErrorCode.InvalidOption
+        : ErrorCode.UnknownCommand, fix: "pfw-relay identity --help");
       return 2;
   }
 }
 
 static async Task<int> RunAgentAsync(string[] tail, CancellationToken ct) {
   if (!TryExtractOptionalDir(tail, out var relayDir, out var positional)) {
-    PfwErrorReporter.Report(PfwErrorCode.InvalidOption, "--dir needs a directory", "pfw-relay agent --help");
+    PfwErrorReporter.Report(ErrorCode.InvalidOption, "--dir needs a directory", "pfw-relay agent --help");
     return 2;
   }
 
@@ -153,7 +154,7 @@ static async Task<int> RunAgentAsync(string[] tail, CancellationToken ct) {
 
   switch (positional) {
     case var _ when positional.Any(static value => value.StartsWith("--", StringComparison.Ordinal)):
-      PfwErrorReporter.Report(PfwErrorCode.InvalidOption, fix: "pfw-relay agent --help");
+      PfwErrorReporter.Report(ErrorCode.InvalidOption, fix: "pfw-relay agent --help");
       return 2;
     case ["run"]:
     case ["run", var _]:
@@ -184,8 +185,8 @@ static async Task<int> RunAgentAsync(string[] tail, CancellationToken ct) {
       return await AgentServiceManager.UninstallSystemdServiceAsync(ct).ConfigureAwait(false);
     default:
       PfwErrorReporter.Report(positional is ["run" or "start" or "stop" or "status" or "service", ..]
-        ? PfwErrorCode.InvalidOption
-        : PfwErrorCode.UnknownCommand, fix: "pfw-relay agent --help");
+        ? ErrorCode.InvalidOption
+        : ErrorCode.UnknownCommand, fix: "pfw-relay agent --help");
       return 2;
   }
 }

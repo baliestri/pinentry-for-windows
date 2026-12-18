@@ -5,7 +5,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Text;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Linux.Relay;
 using PinentryForWindows.Linux.Security;
 using PinentryForWindows.Tests.Shared;
@@ -34,7 +34,7 @@ public sealed class AgentSocketRelayTests {
   [SupportedOSPlatform("linux")]
   private static void RunValidateSocketPathAssertions() {
     foreach (var path in new[] { "relative/S.gpg-agent", "/mnt/c/temp/S.gpg-agent", "/mnt" })
-      PfwAssert.Throws(PfwErrorCode.SocketPathInvalid, () => AgentSocketRelay.ValidateSocketPath(path));
+      ErrorAssert.Throws(ErrorCode.SocketPathInvalid, () => AgentSocketRelay.ValidateSocketPath(path));
 
     AgentSocketRelay.ValidateSocketPath("/run/user/1000/pfw/S.gpg-agent");
   }
@@ -93,7 +93,7 @@ public sealed class AgentSocketRelayTests {
         await client.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), ct).ConfigureAwait(false);
 
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(socketPath));
-        await PfwAssert.ThrowsAsync(PfwErrorCode.SocketInUse, () =>
+        await ErrorAssert.ThrowsAsync(ErrorCode.SocketInUse, () =>
           AgentSocketRelay.RunAsync(identity, socketPath, null, ct)).ConfigureAwait(false);
 
         var stream = new NetworkStream(client, false);

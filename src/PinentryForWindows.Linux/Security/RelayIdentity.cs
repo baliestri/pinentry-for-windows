@@ -4,6 +4,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Errors;
 
 namespace PinentryForWindows.Linux.Security;
@@ -17,14 +18,14 @@ internal sealed class RelayIdentity(string directory) {
 
   public void Create() {
     if (!OperatingSystem.IsLinux()) {
-      throw new PfwException(PfwErrorCode.UnsupportedPlatform);
+      throw new CodedException(ErrorCode.UnsupportedPlatform);
     }
 
     Directory.CreateDirectory(directory);
     File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     if (File.Exists(PrivateKeyPath) ||
         File.Exists(PublicCertificatePath)) {
-      throw new PfwException(PfwErrorCode.RelayIdentityExists, $"a relay identity already exists in {directory}");
+      throw new CodedException(ErrorCode.RelayIdentityExists, $"a relay identity already exists in {directory}");
     }
 
     WriteNewIdentity();
@@ -36,7 +37,7 @@ internal sealed class RelayIdentity(string directory) {
   /// </summary>
   public void Renew() {
     if (!OperatingSystem.IsLinux()) {
-      throw new PfwException(PfwErrorCode.UnsupportedPlatform);
+      throw new CodedException(ErrorCode.UnsupportedPlatform);
     }
 
     EnsureExists();
@@ -50,7 +51,7 @@ internal sealed class RelayIdentity(string directory) {
     if (File.Exists(PublicCertificatePath)) {
       using var client = PfwCertificateFile.Load(PublicCertificatePath);
       if (client.NotAfter.ToUniversalTime() <= now) {
-        throw new PfwException(PfwErrorCode.RelayCertificateExpired);
+        throw new CodedException(ErrorCode.RelayCertificateExpired);
       }
     }
 
@@ -60,7 +61,7 @@ internal sealed class RelayIdentity(string directory) {
 
     using var broker = PfwCertificateFile.Load(BrokerPath);
     if (broker.NotAfter.ToUniversalTime() <= now) {
-      throw new PfwException(PfwErrorCode.PinnedBrokerExpired);
+      throw new CodedException(ErrorCode.PinnedBrokerExpired);
     }
   }
 
@@ -68,13 +69,13 @@ internal sealed class RelayIdentity(string directory) {
   public void EnsureReadyToConnect() {
     EnsureCurrent();
     if (!IsBrokerPinned) {
-      throw new PfwException(PfwErrorCode.BrokerNotPinned, $"no broker certificate is pinned in {directory}");
+      throw new CodedException(ErrorCode.BrokerNotPinned, $"no broker certificate is pinned in {directory}");
     }
   }
 
   private void EnsureExists() {
     if (!File.Exists(PrivateKeyPath)) {
-      throw new PfwException(PfwErrorCode.RelayIdentityMissing, $"no relay identity was found in {directory}");
+      throw new CodedException(ErrorCode.RelayIdentityMissing, $"no relay identity was found in {directory}");
     }
   }
 
@@ -125,7 +126,7 @@ internal sealed class RelayIdentity(string directory) {
       return X509CertificateLoader.LoadPkcs12(pkcs12, string.Empty, X509KeyStorageFlags.EphemeralKeySet);
     }
     catch (CryptographicException error) {
-      throw new PfwException(PfwErrorCode.CertificateUnreadable,
+      throw new CodedException(ErrorCode.CertificateUnreadable,
         $"{PrivateKeyPath} is damaged; replace it with: pfw-relay identity renew", error);
     }
     finally { CryptographicOperations.ZeroMemory(pkcs12); }
@@ -135,7 +136,7 @@ internal sealed class RelayIdentity(string directory) {
     using var certificate = PfwCertificateFile.Load(certificatePath);
     if (certificate.NotBefore.ToUniversalTime() > DateTime.UtcNow ||
         certificate.NotAfter.ToUniversalTime() <= DateTime.UtcNow) {
-      throw new PfwException(PfwErrorCode.CertificateNotValid);
+      throw new CodedException(ErrorCode.CertificateNotValid);
     }
 
     Directory.CreateDirectory(directory);
@@ -143,7 +144,7 @@ internal sealed class RelayIdentity(string directory) {
     if (File.Exists(BrokerPath) &&
         !replace) {
       if (!CryptographicOperations.FixedTimeEquals(File.ReadAllBytes(BrokerPath), publicBytes)) {
-        throw new PfwException(PfwErrorCode.AnotherBrokerPinned);
+        throw new CodedException(ErrorCode.AnotherBrokerPinned);
       }
 
       return;
@@ -184,7 +185,7 @@ internal sealed class RelayIdentity(string directory) {
     const UnixFileMode MASK = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
                               UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
     if ((File.GetUnixFileMode(PrivateKeyPath) & MASK) != UnixFileMode.None) {
-      throw new PfwException(PfwErrorCode.RelayPermissionsTooBroad);
+      throw new CodedException(ErrorCode.RelayPermissionsTooBroad);
     }
   }
 }

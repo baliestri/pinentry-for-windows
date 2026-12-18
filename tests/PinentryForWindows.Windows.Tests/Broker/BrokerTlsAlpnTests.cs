@@ -7,7 +7,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using PinentryForWindows.Errors;
+using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Tests.Shared;
 using PinentryForWindows.Windows.Broker;
 
@@ -86,7 +86,7 @@ public sealed class BrokerTlsAlpnTests {
       var clientTask = AuthenticateClientAsync(clientStream, clientCert, BrokerProtocols.GpgAgentExtra,
         TestContext.Current.CancellationToken);
 
-      await PfwAssert.ThrowsAsync(PfwErrorCode.ClientRejectedNoAgentAccess, () => serverTask);
+      await ErrorAssert.ThrowsAsync(ErrorCode.ClientRejectedNoAgentAccess, () => serverTask);
       try {
         await using var clientTls = await clientTask;
       }
@@ -116,7 +116,7 @@ public sealed class BrokerTlsAlpnTests {
 
       var serverError = await Record.ExceptionAsync(() => serverTask);
       var clientError = await Record.ExceptionAsync(() => clientTask);
-      Assert.Equal(PfwErrorCode.TlsHandshakeFailed, Assert.IsType<PfwException>(serverError).Code);
+      Assert.Equal(ErrorCode.TlsHandshakeFailed, Assert.IsType<CodedException>(serverError).Code);
       Assert.True(clientError is AuthenticationException or IOException,
         $"Expected handshake failure on client, got: {clientError}");
     }
@@ -125,20 +125,20 @@ public sealed class BrokerTlsAlpnTests {
 
   [Theory]
   [InlineData(true, false, true, null)]
-  [InlineData(true, true, false, (int)PfwErrorCode.ClientRejectedNoSshAccess)]
-  [InlineData(false, true, true, (int)PfwErrorCode.TlsHandshakeFailed)]
+  [InlineData(true, true, false, (int)ErrorCode.ClientRejectedNoSshAccess)]
+  [InlineData(false, true, true, (int)ErrorCode.TlsHandshakeFailed)]
   public Task Ssh_channel_needs_its_own_option_and_approval(bool sshEnabled, bool agentApproved, bool sshApproved,
     int? refusal)
     => AssertChannelAsync(BrokerProtocols.SshAgent, BrokerChannel.SshAgent, new BrokerOptions(true, null, sshEnabled),
-      agentApproved, sshApproved, (PfwErrorCode?)refusal);
+      agentApproved, sshApproved, (ErrorCode?)refusal);
 
   [Fact]
   public Task Ssh_approval_does_not_open_the_gpg_agent_channel()
     => AssertChannelAsync(BrokerProtocols.GpgAgentExtra, BrokerChannel.GpgAgentExtra,
-      new BrokerOptions(true, null, true), false, true, PfwErrorCode.ClientRejectedNoAgentAccess);
+      new BrokerOptions(true, null, true), false, true, ErrorCode.ClientRejectedNoAgentAccess);
 
   private static async Task AssertChannelAsync(SslApplicationProtocol requested, BrokerChannel expected,
-    BrokerOptions options, bool agentApproved, bool sshApproved, PfwErrorCode? refusal) {
+    BrokerOptions options, bool agentApproved, bool sshApproved, ErrorCode? refusal) {
     var ct = TestContext.Current.CancellationToken;
     var directory = TestDirectory();
     try {
@@ -161,7 +161,7 @@ public sealed class BrokerTlsAlpnTests {
       var clientTask = AuthenticateClientAsync(clientStream, clientCert, requested, ct);
 
       if (refusal is { } code) {
-        await PfwAssert.ThrowsAsync(code, () => serverTask).ConfigureAwait(false);
+        await ErrorAssert.ThrowsAsync(code, () => serverTask).ConfigureAwait(false);
         _ = await Record.ExceptionAsync(() => clientTask).ConfigureAwait(false);
         return;
       }
