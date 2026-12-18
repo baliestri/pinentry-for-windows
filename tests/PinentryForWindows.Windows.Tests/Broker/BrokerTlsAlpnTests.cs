@@ -8,6 +8,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Contracts.Protocols;
 using PinentryForWindows.Tests.Shared;
 using PinentryForWindows.Windows.Broker;
 
@@ -48,7 +49,7 @@ public sealed class BrokerTlsAlpnTests {
       using var serverCert = identity.GetOrCreateServerCertificate();
       using var clientCert = CreateClientCertificate(directory, "client.cer", out var clientPublicPath);
       identity.ApproveClient(clientPublicPath, "wsl:archlinux");
-      identity.ApproveAgentClient(clientPublicPath);
+      Grant(identity, clientPublicPath, KnownProtocols.GPG_AGENT_EXTRA);
 
       var (serverStream, clientStream) = await CreateLoopbackPairAsync(TestContext.Current.CancellationToken);
       await using var serverScope = serverStream;
@@ -103,7 +104,7 @@ public sealed class BrokerTlsAlpnTests {
       using var serverCert = identity.GetOrCreateServerCertificate();
       using var clientCert = CreateClientCertificate(directory, "client.cer", out var clientPublicPath);
       identity.ApproveClient(clientPublicPath, "wsl:archlinux");
-      identity.ApproveAgentClient(clientPublicPath);
+      Grant(identity, clientPublicPath, KnownProtocols.GPG_AGENT_EXTRA);
 
       var (serverStream, clientStream) = await CreateLoopbackPairAsync(TestContext.Current.CancellationToken);
       await using var serverScope = serverStream;
@@ -147,11 +148,11 @@ public sealed class BrokerTlsAlpnTests {
       using var clientCert = CreateClientCertificate(directory, "client.cer", out var clientPublicPath);
       identity.ApproveClient(clientPublicPath, "wsl:archlinux");
       if (agentApproved) {
-        identity.ApproveAgentClient(clientPublicPath);
+        Grant(identity, clientPublicPath, KnownProtocols.GPG_AGENT_EXTRA);
       }
 
       if (sshApproved) {
-        identity.ApproveSshClient(clientPublicPath);
+        Grant(identity, clientPublicPath, KnownProtocols.SSH_AGENT);
       }
 
       var (serverStream, clientStream) = await CreateLoopbackPairAsync(ct).ConfigureAwait(false);
@@ -226,6 +227,11 @@ public sealed class BrokerTlsAlpnTests {
       return X509CertificateLoader.LoadPkcs12(pkcs12, string.Empty, X509KeyStorageFlags.UserKeySet);
     }
     finally { CryptographicOperations.ZeroMemory(pkcs12); }
+  }
+
+  private static void Grant(BrokerIdentity identity, string certificatePath, string alpn) {
+    var clients = identity.Clients;
+    clients.Grant(clients.Resolve(certificatePath), alpn);
   }
 
   private static string TestDirectory() {

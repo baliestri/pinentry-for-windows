@@ -36,7 +36,7 @@ public sealed class BrokerTlsTests {
         File.WriteAllBytes(publicPath, candidate.Export(X509ContentType.Cert));
         identity.ApproveClient(publicPath, "wsl:archlinux");
         Assert.NotNull(identity.OriginFor(clientCertificate));
-        identity.RevokeClient(clientCertificate);
+        identity.Clients.Remove(identity.Clients.Resolve(publicPath));
       }
 
       Assert.Null(identity.OriginFor(clientCertificate));

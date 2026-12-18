@@ -7,6 +7,7 @@ using Microsoft.Win32;
 using PinentryForWindows.Cli.Commands;
 using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Contracts.Protocols;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
 using Spectre.Console;
@@ -104,10 +105,10 @@ internal static class PinentryDiagnostics {
     var brokerDir = BrokerProcessManager.DefaultBrokerDirectory;
     var identity = new BrokerIdentity(brokerDir);
     DateTime? brokerExpiry;
-    IReadOnlyList<ClientPairing> clients;
+    IReadOnlyList<PairedClient> clients;
     try {
       brokerExpiry = identity.ServerCertificateExpiry();
-      clients = identity.ClientPairings();
+      clients = identity.Clients.List();
     }
     catch (Exception error) when (error is IOException or CryptographicException or UnauthorizedAccessException
                                     or CodedException) {
@@ -148,7 +149,7 @@ internal static class PinentryDiagnostics {
         ErrorCatalog.Get(last.Code).Title, Code: last.Code));
     }
 
-    if (clients.Any(static client => client.AgentApproved)) {
+    if (clients.Any(static client => HasGrant(client, KnownProtocols.GPG_AGENT_EXTRA))) {
       var extraSocket = await GnuPgConfigManager.TryResolveExtraSocketPathAsync(ct).ConfigureAwait(false);
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "S.gpg-agent.extra",
         extraSocket is not null ? DoctorSeverity.Ok : DoctorSeverity.Warn,
@@ -156,10 +157,13 @@ internal static class PinentryDiagnostics {
         Code: extraSocket is null ? ErrorCode.GpgConfFailed : null));
     }
 
-    if (clients.Any(static client => client.SshApproved)) {
+    if (clients.Any(static client => HasGrant(client, KnownProtocols.SSH_AGENT))) {
       checks.Add(SshPipeCheck(SshAgentConnector.DEFAULT_PIPE));
     }
   }
+
+  private static bool HasGrant(PairedClient client, string alpn)
+    => client.Grants.Contains(alpn, StringComparer.Ordinal);
 
   internal static DoctorCheck SshPipeCheck(string pipeName)
     => SshAgentConnector.PipeExists(pipeName)
@@ -168,14 +172,14 @@ internal static class PinentryDiagnostics {
         $"{pipeName} was not found; with GnuPG, set enable-win32-openssh-support in gpg-agent.conf",
         Code: ErrorCode.SshAgentUnavailable);
 
-  private static void AddClientChecks(List<DoctorCheck> checks, IReadOnlyList<ClientPairing> clients,
+  private static void AddClientChecks(List<DoctorCheck> checks, IReadOnlyList<PairedClient> clients,
     string brokerDir) {
     var brokerRunning = BrokerProcessManager.TryGetRunning(brokerDir, out var running);
     var agentEnabled = brokerRunning && running.EnableGpgAgent;
     var sshEnabled = brokerRunning && running.EnableSshAgent;
     if (brokerRunning &&
         !agentEnabled &&
-        clients.Any(static client => client.AgentApproved)) {
+        clients.Any(static client => HasGrant(client, KnownProtocols.GPG_AGENT_EXTRA))) {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "gpg-agent forwarding", DoctorSeverity.Warn,
         "off, but a client is approved for it; run pfw broker stop, then pfw broker start --enable-gpg-agent " +
         "(for sign-in: pfw broker autostart enable --enable-gpg-agent)",
@@ -184,30 +188,26 @@ internal static class PinentryDiagnostics {
 
     if (brokerRunning &&
         !sshEnabled &&
-        clients.Any(static client => client.SshApproved)) {
+        clients.Any(static client => HasGrant(client, KnownProtocols.SSH_AGENT))) {
       checks.Add(new DoctorCheck("WSL2 BRIDGE", "ssh-agent forwarding", DoctorSeverity.Warn,
         "off, but a client is approved for it; restart the broker with --enable-ssh-agent " +
         "(for sign-in: add it to pfw broker autostart enable)",
         Code: ErrorCode.SshForwardingDisabled));
     }
 
-    foreach (var (origin, expiry, agentApproved, sshApproved) in clients) {
-      var suffix = (agentApproved, sshApproved) switch {
-        (true, true) => " (gpg-agent-extra, ssh-agent)",
-        (true, false) => " (gpg-agent-extra)",
-        (false, true) => " (ssh-agent)",
-        var _ => string.Empty
-      };
-      AddCertificateCheck(checks, $"client {origin}{suffix}", expiry, ErrorCode.RelayCertificateExpired);
-      if (agentEnabled && !agentApproved) {
+    foreach (var client in clients) {
+      var origin = client.Origin;
+      var suffix = client.Grants.Count == 0 ? string.Empty : $" ({string.Join(", ", client.Grants)})";
+      AddCertificateCheck(checks, $"client {origin}{suffix}", client.Expiry, ErrorCode.RelayCertificateExpired);
+      if (agentEnabled && !HasGrant(client, KnownProtocols.GPG_AGENT_EXTRA)) {
         checks.Add(new DoctorCheck("WSL2 BRIDGE", $"gpg-agent {origin}", DoctorSeverity.Info,
-          "pinentry only; to also allow gpg-agent: pfw client approve-agent <client.cer>",
+          $"pinentry only; to also allow gpg-agent: pfw client grant {origin} {KnownProtocols.GPG_AGENT_EXTRA}",
           Code: ErrorCode.ClientRejectedNoAgentAccess));
       }
 
-      if (sshEnabled && !sshApproved) {
+      if (sshEnabled && !HasGrant(client, KnownProtocols.SSH_AGENT)) {
         checks.Add(new DoctorCheck("WSL2 BRIDGE", $"ssh-agent {origin}", DoctorSeverity.Info,
-          "cannot use the Windows SSH keys; to allow it: pfw client approve-ssh <client.cer>",
+          $"cannot use the Windows SSH keys; to allow it: pfw client grant {origin} {KnownProtocols.SSH_AGENT}",
           Code: ErrorCode.ClientRejectedNoSshAccess));
       }
     }

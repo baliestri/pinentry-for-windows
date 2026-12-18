@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Contracts.Protocols;
 using PinentryForWindows.Tests.Shared;
 using PinentryForWindows.Windows.Broker;
 
@@ -32,7 +33,7 @@ public sealed class BrokerIdentityTests {
       ErrorAssert.Throws(ErrorCode.ClientAlreadyPaired, () => identity.ApproveClient(publicPath, "wsl:archlinux"));
       Assert.StartsWith("wsl:archlinux#", identity.OriginFor(client));
       Assert.Contains("archlinux", identity.PairedDistributions(), StringComparer.Ordinal);
-      identity.RevokeClient(client);
+      identity.Clients.Remove(identity.Clients.Resolve(publicPath));
       Assert.Null(identity.OriginFor(client));
       Assert.Empty(identity.PairedDistributions());
       identity.ApproveClient(publicPath, "wsl:archlinux");
@@ -85,9 +86,50 @@ public sealed class BrokerIdentityTests {
       Assert.Null(identity.OriginFor(previous));
       Assert.StartsWith("wsl:archlinux#", identity.OriginFor(renewed));
       Assert.StartsWith("wsl:ubuntu#", identity.OriginFor(other));
-      var expiries = identity.ClientCertificateExpiries();
-      Assert.Equal(2, expiries.Count);
-      Assert.All(expiries, entry => Assert.True(entry.Expiry > DateTime.UtcNow));
+      var clients = identity.Clients.List();
+      Assert.Equal(2, clients.Count);
+      Assert.All(clients, entry => Assert.True(entry.Expiry > DateTime.UtcNow));
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public void Replace_removes_the_old_pairing_and_its_grants() {
+    var directory = TestDirectory();
+    try {
+      var identity = new BrokerIdentity(directory);
+      using var previous = CreateClient(directory, "old.cer", out var oldPath);
+      using var renewed = CreateClient(directory, "new.cer", out var newPath);
+      identity.ApproveClient(oldPath, "wsl:archlinux");
+      var old = identity.Clients.Resolve("wsl:archlinux");
+      identity.Clients.Grant(old, KnownProtocols.SSH_AGENT);
+
+      identity.ReplaceClient(newPath, "wsl:archlinux");
+
+      var current = Assert.Single(identity.Clients.List());
+      Assert.Equal("wsl:archlinux", current.Origin, StringComparer.Ordinal);
+      Assert.NotEqual(old.Fingerprint, current.Fingerprint, StringComparer.Ordinal);
+      Assert.Empty(current.Grants);
+      Assert.Empty(Directory.EnumerateFiles(Path.Combine(directory, "clients"), old.Fingerprint + ".*"));
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public void Removing_the_identity_removes_pairings_grants_and_the_clients_directory() {
+    var directory = TestDirectory();
+    try {
+      var identity = new BrokerIdentity(directory);
+      using (identity.GetOrCreateServerCertificate()) { }
+
+      using var client = CreateClient(directory, "client.cer", out var publicPath);
+      identity.ApproveClient(publicPath, "wsl:archlinux");
+      identity.Clients.Grant(identity.Clients.Resolve(publicPath), KnownProtocols.SSH_AGENT);
+
+      identity.Remove();
+
+      Assert.False(Directory.Exists(Path.Combine(directory, "clients")));
+      Assert.False(File.Exists(identity.PublicCertificatePath));
     }
     finally { Directory.Delete(directory, true); }
   }
@@ -101,96 +143,6 @@ public sealed class BrokerIdentityTests {
     Assert.Equal(29, CertificateLifetime.DaysLeft(now.AddDays(29).AddHours(5), now));
     Assert.False(CertificateLifetime.IsExpiringSoon(now.AddDays(31), now));
     Assert.False(CertificateLifetime.IsExpired(now.AddDays(31), now));
-  }
-
-  [Fact]
-  public void Agent_approval_requires_existing_pairing_and_revocation_keeps_pinentry() {
-    var directory = TestDirectory();
-    try {
-      var identity = new BrokerIdentity(directory);
-      using var client = CreateClient(directory, "client.cer", out var publicPath);
-
-      ErrorAssert.Throws(ErrorCode.ClientNotPaired, () => identity.ApproveAgentClient(publicPath));
-      Assert.False(identity.IsAgentClientApproved(client));
-
-      identity.ApproveClient(publicPath, "wsl:archlinux");
-      Assert.False(identity.IsAgentClientApproved(client));
-
-      identity.ApproveAgentClient(publicPath);
-      Assert.True(identity.IsAgentClientApproved(client));
-      var pairing = Assert.Single(identity.ClientPairings());
-      Assert.Equal("wsl:archlinux", pairing.Origin);
-      Assert.True(pairing.AgentApproved);
-
-      identity.RevokeAgentClient(client);
-      Assert.False(identity.IsAgentClientApproved(client));
-      Assert.StartsWith("wsl:archlinux#", identity.OriginFor(client));
-
-      identity.ApproveAgentClient(publicPath);
-      identity.RevokeClient(client);
-      Assert.False(identity.IsAgentClientApproved(client));
-      Assert.Null(identity.OriginFor(client));
-    }
-    finally { Directory.Delete(directory, true); }
-  }
-
-  [Fact]
-  public void Ssh_approval_is_separate_from_agent_approval_and_ends_with_the_pairing() {
-    var directory = TestDirectory();
-    try {
-      var identity = new BrokerIdentity(directory);
-      using var client = CreateClient(directory, "client.cer", out var publicPath);
-      using var renewed = CreateClient(directory, "renewed.cer", out var renewedPath);
-      identity.RevokeSshClient(client); // Nothing is paired yet.
-      ErrorAssert.Throws(ErrorCode.ClientNotPaired, () => identity.ApproveSshClient(publicPath));
-
-      identity.ApproveClient(publicPath, "wsl:archlinux");
-      identity.ApproveAgentClient(publicPath);
-      Assert.False(identity.IsSshClientApproved(client));
-
-      identity.ApproveSshClient(publicPath);
-      identity.RevokeAgentClient(client);
-      var pairing = Assert.Single(identity.ClientPairings());
-      Assert.True(pairing.SshApproved);
-      Assert.False(pairing.AgentApproved);
-
-      identity.RevokeSshClient(client);
-      Assert.False(identity.IsSshClientApproved(client));
-      Assert.StartsWith("wsl:archlinux#", identity.OriginFor(client));
-
-      identity.ApproveSshClient(publicPath);
-      identity.ReplaceClient(renewedPath, "wsl:archlinux");
-      Assert.False(identity.IsSshClientApproved(renewed));
-      identity.ApproveClient(publicPath, "wsl:archlinux");
-      Assert.False(identity.IsSshClientApproved(client));
-
-      identity.ApproveSshClient(publicPath);
-      identity.RevokeClient(client);
-      identity.ApproveSshClient(renewedPath);
-      identity.Remove();
-      Assert.False(Directory.Exists(Path.Combine(directory, "clients")));
-    }
-    finally { Directory.Delete(directory, true); }
-  }
-
-  [Fact]
-  public void Replacing_client_drops_previous_agent_approval() {
-    var directory = TestDirectory();
-    try {
-      var identity = new BrokerIdentity(directory);
-      using var previous = CreateClient(directory, "previous.cer", out var previousPath);
-      using var renewed = CreateClient(directory, "renewed.cer", out var renewedPath);
-
-      identity.ApproveClient(previousPath, "wsl:archlinux");
-      identity.ApproveAgentClient(previousPath);
-      Assert.True(identity.IsAgentClientApproved(previous));
-
-      identity.ReplaceClient(renewedPath, "wsl:archlinux");
-      Assert.False(identity.IsAgentClientApproved(previous));
-      Assert.False(identity.IsAgentClientApproved(renewed));
-      Assert.StartsWith("wsl:archlinux#", identity.OriginFor(renewed));
-    }
-    finally { Directory.Delete(directory, true); }
   }
 
   [Fact]
@@ -212,9 +164,8 @@ public sealed class BrokerIdentityTests {
       Directory.CreateDirectory(clients);
       File.WriteAllBytes(Path.Combine(clients, fingerprint + ".cer"), expired.RawData);
       File.WriteAllText(Path.Combine(clients, fingerprint + ".origin"), "wsl:archlinux");
-      Assert.Single(identity.ClientPairings());
+      Assert.Single(identity.Clients.List());
       Assert.Null(identity.OriginFor(expired));
-      Assert.False(identity.IsAgentClientApproved(expired));
     }
     finally { Directory.Delete(directory, true); }
   }

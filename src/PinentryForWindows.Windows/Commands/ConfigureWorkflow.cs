@@ -4,6 +4,7 @@
 using Microsoft.Win32;
 using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Contracts.Protocols;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
 using Spectre.Console;
@@ -88,13 +89,14 @@ internal static class ConfigureWorkflow {
         !string.IsNullOrWhiteSpace(options.Distribution)) {
       identity.ApproveClient(options.RelayCertificatePath, $"wsl:{options.Distribution}");
       AnsiConsole.MarkupLine($"[green]Paired WSL client:[/] wsl:{Markup.Escape(options.Distribution)}");
+      var clients = identity.Clients;
       if (options.EnableGpgAgent) {
-        identity.ApproveAgentClient(options.RelayCertificatePath);
+        clients.Grant(clients.Resolve(options.RelayCertificatePath), KnownProtocols.GPG_AGENT_EXTRA);
         AnsiConsole.MarkupLine("[green]Approved S.gpg-agent.extra forwarding for client.[/]");
       }
 
       if (options.EnableSshAgent) {
-        identity.ApproveSshClient(options.RelayCertificatePath);
+        clients.Grant(clients.Resolve(options.RelayCertificatePath), KnownProtocols.SSH_AGENT);
         AnsiConsole.MarkupLine("[green]Approved use of the Windows SSH keys for client.[/]");
       }
     }

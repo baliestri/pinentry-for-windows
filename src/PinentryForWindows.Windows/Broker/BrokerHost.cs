@@ -46,6 +46,14 @@ internal sealed class BrokerHost(
     }
   }
 
+  /// <summary>Converts approvals written by releases before 3.0.0 into grants; a failure never stops the broker.</summary>
+  private void MigrateLegacyApprovals() {
+    try { identity.Clients.MigrateLegacyApprovals(); }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+      /* The approvals stay in place and are migrated by the next client command or broker start. */
+    }
+  }
+
   public async Task RunAsync(CancellationToken ct) {
     using var registration = Registry.LocalMachine
       .OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\" +
@@ -56,6 +64,7 @@ internal sealed class BrokerHost(
     }
 
     using var serverCertificate = identity.GetOrCreateServerCertificate();
+    MigrateLegacyApprovals();
     await RejectExpiredCertificateAsync(serverCertificate.NotAfter.ToUniversalTime()).ConfigureAwait(false);
     using var permits = new SemaphoreSlim(MAX_SESSIONS);
     var waitingForVm = false;

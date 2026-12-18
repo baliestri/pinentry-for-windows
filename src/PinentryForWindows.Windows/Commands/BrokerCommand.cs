@@ -35,9 +35,9 @@ internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
       ($"[{COMMAND}]vm-id[/] [{ARGUMENT}]<DISTRO>[/]", "Print the running WSL2 VM ID for a distribution")
     ]);
     CliOutput.WriteList(console, "Options for run, start and autostart enable:", [
-      ($"[{COMMAND}]--enable-gpg-agent[/]", "Forward S.gpg-agent.extra to clients with approve-agent"),
+      ($"[{COMMAND}]--enable-gpg-agent[/]", "Forward S.gpg-agent.extra to clients granted pfw-gpg-agent-extra/1"),
       ($"[{COMMAND}]--gpg-extra-socket[/] [{ARGUMENT}]<PATH>[/]", "Override the S.gpg-agent.extra socket file"),
-      ($"[{COMMAND}]--enable-ssh-agent[/]", "Let clients with approve-ssh use the Windows SSH keys"),
+      ($"[{COMMAND}]--enable-ssh-agent[/]", "Let clients granted pfw-ssh-agent/1 use the Windows SSH keys"),
       ($"[{COMMAND}]--ssh-agent-pipe[/] [{ARGUMENT}]<NAME>[/]", "Override the SSH agent pipe (openssh-ssh-agent)")
     ]);
   }

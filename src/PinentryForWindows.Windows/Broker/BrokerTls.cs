@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Contracts.Protocols;
 
 namespace PinentryForWindows.Windows.Broker;
 
@@ -33,8 +34,10 @@ internal static class BrokerTls {
           return false;
         }
 
-        agentApproved = identity.IsAgentClientApproved(publicCertificate);
-        sshApproved = identity.IsSshClientApproved(publicCertificate);
+        var fingerprint = BrokerIdentity.Fingerprint(publicCertificate);
+        var clients = identity.Clients;
+        agentApproved = clients.HasGrant(fingerprint, KnownProtocols.GPG_AGENT_EXTRA);
+        sshApproved = clients.HasGrant(fingerprint, KnownProtocols.SSH_AGENT);
         clientRefused = false;
         return true;
       }
