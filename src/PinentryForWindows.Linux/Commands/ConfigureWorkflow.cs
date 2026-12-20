@@ -15,7 +15,7 @@ namespace PinentryForWindows.Linux.Commands;
 
 [SupportedOSPlatform("linux")]
 internal static class ConfigureWorkflow {
-  private readonly static UTF8Encoding Utf8NoBom = new(false);
+  private readonly static UTF8Encoding _utf8NoBom = new(false);
 
   public static async Task<int> RunAsync(string[] args, string defaultRelayDir, CancellationToken ct) {
     if (!TryParseOptions(args, defaultRelayDir, out var options)) {
@@ -83,7 +83,7 @@ internal static class ConfigureWorkflow {
         if (updated.Length != lines.Length) {
           var timestamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
           File.Copy(configPath, $"{configPath}.pfw-backup.{timestamp}", true);
-          await File.WriteAllLinesAsync(configPath, updated, Utf8NoBom, ct).ConfigureAwait(false);
+          await File.WriteAllLinesAsync(configPath, updated, _utf8NoBom, ct).ConfigureAwait(false);
           File.SetUnixFileMode(configPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
           await RelayDiagnostics.KillLinuxGpgAgentAsync(ct).ConfigureAwait(false);
           AnsiConsole.MarkupLine("[green]Removed pfw from WSL gpg-agent.conf.[/]");

@@ -5,13 +5,13 @@ namespace PinentryForWindows.Windows.Broker;
 
 /// <summary>Classifies a pinned certificate's expiry so renewal is announced before pairing breaks.</summary>
 internal static class CertificateLifetime {
-  private readonly static TimeSpan WarningWindow = TimeSpan.FromDays(30);
+  private readonly static TimeSpan _warningWindow = TimeSpan.FromDays(30);
 
   public static bool IsExpired(DateTime expiryUtc, DateTime nowUtc)
     => expiryUtc <= nowUtc;
 
   public static bool IsExpiringSoon(DateTime expiryUtc, DateTime nowUtc)
-    => !IsExpired(expiryUtc, nowUtc) && expiryUtc - nowUtc <= WarningWindow;
+    => !IsExpired(expiryUtc, nowUtc) && expiryUtc - nowUtc <= _warningWindow;
 
   public static int DaysLeft(DateTime expiryUtc, DateTime nowUtc)
     => Math.Max(0, (int)Math.Floor((expiryUtc - nowUtc).TotalDays));

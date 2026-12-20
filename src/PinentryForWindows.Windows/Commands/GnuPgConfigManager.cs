@@ -11,8 +11,8 @@ namespace PinentryForWindows.Windows.Commands;
 
 internal static class GnuPgConfigManager {
   private const string PREVIOUS_PREFIX = "# pinentry-for-windows previous-pinentry-program: ";
-  private readonly static TimeSpan CommandTimeout = TimeSpan.FromSeconds(5);
-  private readonly static UTF8Encoding Utf8NoBom = new(false);
+  private readonly static TimeSpan _commandTimeout = TimeSpan.FromSeconds(5);
+  private readonly static UTF8Encoding _utf8NoBom = new(false);
 
   public static Task<string?> TryResolveHomeDirectoryAsync(CancellationToken ct)
     => TryResolveDirAsync("homedir", ct);
@@ -78,7 +78,7 @@ internal static class GnuPgConfigManager {
 
     updated.Add(newLine);
     BackupIfExists(configPath);
-    await File.WriteAllLinesAsync(configPath, updated, Utf8NoBom, ct).ConfigureAwait(false);
+    await File.WriteAllLinesAsync(configPath, updated, _utf8NoBom, ct).ConfigureAwait(false);
 
     if (restartAgent) {
       await RestartAgentAsync(ct).ConfigureAwait(false);
@@ -118,7 +118,7 @@ internal static class GnuPgConfigManager {
     }
 
     BackupIfExists(configPath);
-    await File.WriteAllLinesAsync(configPath, updated, Utf8NoBom, ct).ConfigureAwait(false);
+    await File.WriteAllLinesAsync(configPath, updated, _utf8NoBom, ct).ConfigureAwait(false);
 
     if (restartAgent) {
       await RestartAgentAsync(ct).ConfigureAwait(false);
@@ -199,7 +199,7 @@ internal static class GnuPgConfigManager {
     }
 
     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-    deadline.CancelAfter(CommandTimeout);
+    deadline.CancelAfter(_commandTimeout);
     try {
       var stdout = process.StandardOutput.ReadToEndAsync(deadline.Token);
       var stderr = process.StandardError.ReadToEndAsync(deadline.Token);

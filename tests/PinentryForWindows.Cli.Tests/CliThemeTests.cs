@@ -9,10 +9,10 @@ namespace PinentryForWindows.Cli.Tests;
 
 /// <summary>Keeps fixed colors out of both command lines, so their output follows the terminal theme.</summary>
 public sealed partial class CliThemeTests {
-  private readonly static string SourcePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+  private readonly static string _sourcePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
     "..", "..", "..", "..", "..", "src"));
 
-  private readonly static Color[] ThemeColors = [
+  private readonly static Color[] _themeColors = [
     Color.Default, Color.Black, Color.Maroon, Color.Green, Color.Olive, Color.Navy, Color.Purple, Color.Teal,
     Color.Silver, Color.Grey, Color.Red, Color.Lime, Color.Yellow, Color.Blue, Color.Fuchsia, Color.Aqua, Color.White
   ];
@@ -41,7 +41,7 @@ public sealed partial class CliThemeTests {
 
   [Fact]
   public void Sources_have_no_fixed_colors() {
-    var files = Directory.EnumerateFiles(SourcePath, "*.cs", SearchOption.AllDirectories)
+    var files = Directory.EnumerateFiles(_sourcePath, "*.cs", SearchOption.AllDirectories)
       .Where(static path => !path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar,
         StringComparison.Ordinal)).ToArray();
     Assert.NotEmpty(files);
@@ -55,5 +55,5 @@ public sealed partial class CliThemeTests {
   // Text that is not a style has no color to check.
   private static bool FollowsTheme(string text)
     => !Style.TryParse(text, out var style) ||
-       ThemeColors.Contains(style.Foreground) && ThemeColors.Contains(style.Background);
+       _themeColors.Contains(style.Foreground) && _themeColors.Contains(style.Background);
 }

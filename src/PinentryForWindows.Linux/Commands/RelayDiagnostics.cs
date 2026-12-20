@@ -19,9 +19,9 @@ namespace PinentryForWindows.Linux.Commands;
 
 [SupportedOSPlatform("linux")]
 internal static class RelayDiagnostics {
-  private readonly static UTF8Encoding Utf8NoBom = new(false);
+  private readonly static UTF8Encoding _utf8NoBom = new(false);
 
-  private readonly static string[] LegacyRelayFileNames =
+  private readonly static string[] _legacyRelayFileNames =
     ["pfw-relay", "pfw-relay-linux-x86_64", "pfw-relay-linux-aarch64"];
 
   public static async Task<int> RunAsync(ProductInfo product, string relayDirectory, bool fix, bool assumeYes,
@@ -237,7 +237,7 @@ internal static class RelayDiagnostics {
     => gpgAgentConf.Split('\n').Select(static line => line.Trim())
       .Where(static line => line.StartsWith("pinentry-program", StringComparison.Ordinal))
       .Select(static line => Path.GetFileName(line["pinentry-program".Length..].Trim()))
-      .Any(static name => LegacyRelayFileNames.Contains(name, StringComparer.Ordinal));
+      .Any(static name => _legacyRelayFileNames.Contains(name, StringComparer.Ordinal));
 
   /// <summary>Asks <c>gpgconf --list-dirs homedir</c> for the GnuPG home in use.</summary>
   internal static async Task<string?> TryResolveGpgHomeAsync(CancellationToken ct) {
@@ -282,7 +282,7 @@ internal static class RelayDiagnostics {
       .Where(static line => !line.TrimStart().StartsWith("pinentry-program ", StringComparison.OrdinalIgnoreCase))
       .ToList();
     updated.Add($"pinentry-program {executablePath}");
-    await File.WriteAllLinesAsync(configPath, updated, Utf8NoBom, ct).ConfigureAwait(false);
+    await File.WriteAllLinesAsync(configPath, updated, _utf8NoBom, ct).ConfigureAwait(false);
     File.SetUnixFileMode(configPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 
     await KillLinuxGpgAgentAsync(ct).ConfigureAwait(false);

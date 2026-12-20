@@ -7,12 +7,12 @@ using Spectre.Console;
 namespace PinentryForWindows.Cli.Tests;
 
 public sealed class CommandRegistryTests {
-  private readonly static ProductInfo Product = new("pfw", "Native GnuPG pinentry", "3.1.0", "abc1234", "2026-12-18");
+  private readonly static ProductInfo _product = new("pfw", "Native GnuPG pinentry", "3.1.0", "abc1234", "2026-12-18");
 
   [Fact]
   public async Task Dispatches_to_the_named_command_with_the_remaining_arguments() {
     var command = new RecordingCommand("client", CommandGroup.Platform, 7);
-    var registry = new CommandRegistry(Product, new StringWriter(), new StringWriter()).Add(command);
+    var registry = new CommandRegistry(_product, new StringWriter(), new StringWriter()).Add(command);
 
     var exit = await registry.RunAsync(["client", "list", "--yes"], TestContext.Current.CancellationToken);
 
@@ -24,7 +24,7 @@ public sealed class CommandRegistryTests {
   [Fact]
   public async Task Unknown_command_reports_pfw101_without_repeating_it_and_exits_2() {
     var error = new StringWriter();
-    var registry = new CommandRegistry(Product, new StringWriter(), error)
+    var registry = new CommandRegistry(_product, new StringWriter(), error)
       .Add(new RecordingCommand("doctor", CommandGroup.Core, 0));
 
     var exit = await registry.RunAsync(["s3cr3t-typo"], TestContext.Current.CancellationToken);
@@ -37,7 +37,7 @@ public sealed class CommandRegistryTests {
   [Fact]
   public async Task Version_prints_the_header_line() {
     var output = new StringWriter();
-    var registry = new CommandRegistry(Product, output, new StringWriter());
+    var registry = new CommandRegistry(_product, output, new StringWriter());
 
     Assert.Equal(0, await registry.RunAsync(["-V"], TestContext.Current.CancellationToken));
     Assert.Equal("Pinentry for Windows v3.1.0 (abc1234 2026-12-18, zlib/libpng License)",
@@ -60,7 +60,7 @@ public sealed class CommandRegistryTests {
   [Fact]
   public async Task Help_lists_commands_grouped_core_before_platform() {
     var output = new StringWriter();
-    var registry = new CommandRegistry(Product, output, new StringWriter())
+    var registry = new CommandRegistry(_product, output, new StringWriter())
       .Add(new RecordingCommand("broker", CommandGroup.Platform, 0))
       .Add(new RecordingCommand("doctor", CommandGroup.Core, 0));
 
@@ -76,7 +76,7 @@ public sealed class CommandRegistryTests {
   [InlineData("client", "-h")]
   public async Task Command_help_is_written_by_the_command(string first, string second) {
     var command = new RecordingCommand("client", CommandGroup.Platform, 0);
-    var registry = new CommandRegistry(Product, new StringWriter(), new StringWriter()).Add(command);
+    var registry = new CommandRegistry(_product, new StringWriter(), new StringWriter()).Add(command);
 
     Assert.Equal(0, await registry.RunAsync([first, second], TestContext.Current.CancellationToken));
     Assert.True(command.HelpWritten);
@@ -85,14 +85,14 @@ public sealed class CommandRegistryTests {
 
   [Fact]
   public void Duplicate_names_are_a_programming_error()
-    => Assert.Throws<InvalidOperationException>(() => new CommandRegistry(Product)
+    => Assert.Throws<InvalidOperationException>(() => new CommandRegistry(_product)
       .Add(new RecordingCommand("doctor", CommandGroup.Core, 0))
       .Add(new RecordingCommand("doctor", CommandGroup.Platform, 0)));
 
   [Fact]
   public async Task No_color_is_a_global_option_and_never_reaches_the_command() {
     var command = new RecordingCommand("doctor", CommandGroup.Core, 0);
-    var registry = new CommandRegistry(Product, new StringWriter(), new StringWriter()).Add(command);
+    var registry = new CommandRegistry(_product, new StringWriter(), new StringWriter()).Add(command);
 
     await registry.RunAsync(["--no-color", "doctor", "--fix"], TestContext.Current.CancellationToken);
 
