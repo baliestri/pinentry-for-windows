@@ -15,12 +15,8 @@ namespace PinentryForWindows.Cli.Modules;
 ///   in the managed one; the first directory with a name wins. Never searches PATH and never runs a module.
 /// </summary>
 public sealed class ModuleCatalog(ModuleRoots roots) {
-  [SuppressMessage("ReSharper", "MemberCanBePrivate.Global",
-    Justification = "The installer writes and the release source looks up module.json under this name.")]
   public const string MANIFEST_FILE = "module.json";
 
-  [SuppressMessage("ReSharper", "UnusedMember.Global",
-    Justification = "The installer and pfw module remove need the managed and external roots of this catalog.")]
   public ModuleRoots Roots => roots;
 
   /// <summary>Null when no root has this module. Throws PFW701 or PFW702 for a module that exists but cannot run.</summary>
@@ -72,8 +68,6 @@ public sealed class ModuleCatalog(ModuleRoots roots) {
       .SelectMany(static module => module.Manifest.Protocols)
       .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 
-  [SuppressMessage("ReSharper", "MemberCanBePrivate.Global",
-    Justification = "The installer loads a freshly committed module directory through the same validation.")]
   public static InstalledModule Load(string directory, string name, bool external) {
     ModuleManifest? manifest;
     try {
@@ -123,8 +117,6 @@ public sealed class ModuleCatalog(ModuleRoots roots) {
     }
   }
 
-  [SuppressMessage("ReSharper", "MemberCanBePrivate.Global",
-    Justification = "The installer explains a release with an unsupported contract with the same text.")]
   public static string ContractDetail(int version)
     => version < ContractVersion.MINIMUM
       ? "the module is older than this pfw supports; update the module"
