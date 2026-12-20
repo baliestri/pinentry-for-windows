@@ -10,6 +10,11 @@ public sealed class LegacyRelayTests {
   [InlineData("pinentry-program /home/u/.local/bin/pfw-relay\n", true)]
   [InlineData("# pinentry-program /old/pfw-relay\npinentry-program /home/u/.local/bin/pfw\n", false)]
   [InlineData("pinentry-program /nix/store/abc-pfw-relay-2.3.1/bin/pfw-relay\n", true)]
+  [InlineData("pinentry-program /home/u/.local/bin/pfw-relay-linux-x86_64\n", true)]
+  [InlineData("pinentry-program /home/u/.local/bin/pfw-relay-linux-aarch64\n", true)]
+  [InlineData("pinentry-program /home/u/.local/bin/pfw\n", false)]
+  [InlineData("# pinentry-program /home/u/.local/bin/pfw-relay-linux-x86_64\n", false)]
+  [InlineData("pinentry-program /home/u/.local/bin/pfw-relay-linux-x86_64.bak\n", false)]
   [InlineData("default-cache-ttl 600\n", false)]
   public void Detects_gpg_agent_conf_still_pointing_at_pfw_relay(string content, bool expected) {
     if (OperatingSystem.IsLinux()) {

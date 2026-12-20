@@ -21,6 +21,9 @@ namespace PinentryForWindows.Linux.Commands;
 internal static class RelayDiagnostics {
   private readonly static UTF8Encoding Utf8NoBom = new(false);
 
+  private readonly static string[] LegacyRelayFileNames =
+    ["pfw-relay", "pfw-relay-linux-x86_64", "pfw-relay-linux-aarch64"];
+
   public static async Task<int> RunAsync(ProductInfo product, string relayDirectory, bool fix, bool assumeYes,
     CancellationToken ct) {
     var productVersion = product.DisplayVersion;
@@ -226,10 +229,15 @@ internal static class RelayDiagnostics {
   internal static string LegacyUnitPath(string home)
     => Path.Combine(home, ".config", "systemd", "user", "pfw-agent-relay.service");
 
+  /// <summary>
+  ///   pfw-relay 2.x was installed as <c>pfw-relay</c> by Nix and as <c>pfw-relay-linux-&lt;arch&gt;</c> by the WSL
+  ///   installer; a <c>pinentry-program</c> line naming either file is a leftover. Commented lines do not count.
+  /// </summary>
   internal static bool PointsToLegacyRelay(string gpgAgentConf)
     => gpgAgentConf.Split('\n').Select(static line => line.Trim())
       .Where(static line => line.StartsWith("pinentry-program", StringComparison.Ordinal))
-      .Any(static line => line.EndsWith("/pfw-relay", StringComparison.Ordinal));
+      .Select(static line => Path.GetFileName(line["pinentry-program".Length..].Trim()))
+      .Any(static name => LegacyRelayFileNames.Contains(name, StringComparer.Ordinal));
 
   /// <summary>Asks <c>gpgconf --list-dirs homedir</c> for the GnuPG home in use.</summary>
   internal static async Task<string?> TryResolveGpgHomeAsync(CancellationToken ct) {
