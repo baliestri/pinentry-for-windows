@@ -89,7 +89,7 @@ public static class ErrorCatalog {
         "if the change is expected, run the same command with --replace", ErrorOwner.Linux),
       ErrorCode.ClientAlreadyPaired => new ErrorInfo("this client certificate is already paired",
         "the broker already accepts this client.cer",
-        "nothing to do; to change its origin: pfw client revoke <client.cer>, then approve it again",
+        "nothing to do; to change its origin: pfw client remove <client.cer>, then approve it again",
         ErrorOwner.Windows),
       ErrorCode.ClientNotPaired => new ErrorInfo("this client certificate is not paired",
         "gpg-agent access can only be granted to a client that is already paired",
