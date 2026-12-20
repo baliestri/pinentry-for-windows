@@ -13,7 +13,15 @@ namespace PinentryForWindows.Cli.Commands;
 public sealed class CommandRegistry(ProductInfo product, TextWriter? output = null, TextWriter? error = null) {
   private readonly List<ICliCommand> _commands = [];
 
+  private ICommandFallback? _fallback;
+
   public IReadOnlyList<ICliCommand> Commands => _commands;
+
+  /// <summary>Hands names no registered command claims to <paramref name="fallback" />; commands always win.</summary>
+  public CommandRegistry UseFallback(ICommandFallback fallback) {
+    _fallback = fallback;
+    return this;
+  }
 
   public CommandRegistry Add(ICliCommand command) {
     if (Find(command.Name) is not null) {
@@ -41,10 +49,12 @@ public sealed class CommandRegistry(ProductInfo product, TextWriter? output = nu
         return 0;
       case [var name, ..] when Find(name) is { } command:
         return await command.RunAsync(args[1..], ct).ConfigureAwait(false);
+      case ["help", var name] when _fallback is not null && !name.StartsWith('-'):
+        return await RunFallbackAsync(name, ["--help"], ct).ConfigureAwait(false);
+      case [var name, ..] when _fallback is not null && !name.StartsWith('-'):
+        return await RunFallbackAsync(name, args[1..], ct).ConfigureAwait(false);
       default:
-        WriteError(ErrorReporter.Format(ErrorCode.UnknownCommand, fix: product.Executable + " --help"));
-        WriteHelp(error ?? Console.Error);
-        return 2;
+        return ReportUnknown();
     }
   }
 
@@ -65,8 +75,22 @@ public sealed class CommandRegistry(ProductInfo product, TextWriter? output = nu
     ]);
     CliOutput.WriteList(console, "Commands:", _commands.OrderBy(static command => command.Group)
       .Select(static command => ($"[{COMMAND}]{command.Name}[/]", command.Summary)).ToArray());
+    if (_fallback?.ListCommands() is { Count: > 0 } modules) {
+      CliOutput.WriteList(console, "Modules:", modules
+        .Select(static module => ($"[{COMMAND}]{Markup.Escape(module.Name)}[/]", module.Summary)).ToArray());
+    }
+
     console.MarkupLine(
       $"See '[{COMMAND}]{product.Executable} <command> --help[/]' for more information on a specific command.");
+  }
+
+  private async Task<int> RunFallbackAsync(string name, string[] args, CancellationToken ct)
+    => await _fallback!.TryRunAsync(name, args, ct).ConfigureAwait(false) ?? ReportUnknown();
+
+  private int ReportUnknown() {
+    WriteError(ErrorReporter.Format(ErrorCode.UnknownCommand, fix: product.Executable + " --help"));
+    WriteHelp(error ?? Console.Error);
+    return 2;
   }
 
   private ICliCommand? Find(string name)

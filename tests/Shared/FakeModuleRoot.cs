@@ -11,7 +11,11 @@ using PinentryForWindows.Contracts.Modules;
 namespace PinentryForWindows.Tests.Shared;
 
 /// <summary>A disposable module root under artifacts/tests with copies of the stand-in module pfw-fake.</summary>
+[SuppressMessage("ReSharper", "ClassNeverInstantiated.Global",
+  Justification = "Linked into the Windows tests, which install into their own data directory through InstallInto.")]
 internal sealed class FakeModuleRoot : IDisposable {
+  [SuppressMessage("ReSharper", "MemberCanBePrivate.Global",
+    Justification = "Channel and session tests connect with the protocol the stand-in module declares.")]
   public const string PROTOCOL = "pfw-fake/1";
 
   public FakeModuleRoot() {
@@ -20,8 +24,12 @@ internal sealed class FakeModuleRoot : IDisposable {
     Directory.CreateDirectory(Root);
   }
 
+  [SuppressMessage("ReSharper", "MemberCanBePrivate.Global",
+    Justification = "Linked into several test projects; catalog tests point their module roots at it.")]
   public string Root { get; }
 
+  [SuppressMessage("ReSharper", "MemberCanBePrivate.Global",
+    Justification = "Linked into several test projects; some name the executable of the stand-in module directly.")]
   public static string Executable => ModuleName.ExecutableFor("fake", OperatingSystem.IsWindows());
 
   public void Dispose() {
@@ -40,6 +48,8 @@ internal sealed class FakeModuleRoot : IDisposable {
         ]
         : capabilities);
 
+  [SuppressMessage("ReSharper", "UnusedMember.Global",
+    Justification = "Linked into the Windows tests, which install into a data directory with InstallInto instead.")]
   public string Install(ModuleManifest manifest, string? directoryName = null, string? mode = null)
     => InstallInto(Root, manifest, directoryName, mode);
 
@@ -62,8 +72,6 @@ internal sealed class FakeModuleRoot : IDisposable {
     return directory;
   }
 
-  [SuppressMessage("ReSharper", "UnusedMember.Global",
-    Justification = "Dispatch tests read what pfw passed to the module from the file pfw-fake records.")]
   public static string Received(string directory)
     => File.ReadAllText(Path.Combine(directory, "received.txt"));
 }

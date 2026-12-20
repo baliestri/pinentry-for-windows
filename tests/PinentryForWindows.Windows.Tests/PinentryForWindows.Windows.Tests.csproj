@@ -23,4 +23,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\PinentryForWindows.Windows\PinentryForWindows.Windows.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/FakeModuleRoot.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <Import Project="../Shared/FakeModule.targets" />
 </Project>
