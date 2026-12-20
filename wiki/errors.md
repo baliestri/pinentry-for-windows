@@ -25,6 +25,7 @@ reused, but nothing raises it anymore.
 | [4xx](#4xx-windows-broker)                        | Windows broker                      |
 | [5xx](#5xx-gnupg-gpg-agent-and-ssh-agent)         | GnuPG, `gpg-agent` and SSH agent    |
 | [6xx](#6xx-prompt-and-cache)                      | Prompt and cache                    |
+| [7xx](#7xx-modules)                               | Modules                             |
 | [9xx](#9xx-general)                               | General                             |
 
 ## Where to look first
@@ -326,6 +327,8 @@ reason, but Windows can: run `pfw doctor` there and look at the last broker erro
 | [PFW404](#pfw404)   | This distribution is not paired, or its pairing expired  |
 | [PFW405](#pfw405)   | It is paired, but has no access to `gpg-agent`           |
 | [PFW408](#pfw408)   | It is paired, but cannot use the Windows SSH keys        |
+| [PFW409](#pfw409)   | It is paired, but has no grant for the protocol it asked |
+| [PFW703](#pfw703)   | No installed module serves the protocol it asked for     |
 | [PFW503](#pfw503)   | The Windows `gpg-agent` is unavailable                   |
 | [PFW509](#pfw509)   | The Windows SSH agent is unavailable                     |
 | [PFW511](#pfw511)   | The SSH agent pipe belongs to another user               |
@@ -381,7 +384,7 @@ Raised by: Windows
 
 ### PFW405
 
-Retired in 3.0.0: per-client access is now a grant per protocol; see [PFW404](#pfw404). This number is never reused.
+Retired in 3.0.0: per-client access is now a grant per protocol; see [PFW409](#pfw409). This number is never reused.
 
 **A WSL client was refused: no `gpg-agent` access.** The distribution is paired for pinentry only. Access to the Windows
 `gpg-agent` is a separate permission; the relay shows [PFW304](#pfw304).
@@ -417,7 +420,7 @@ Raised by: Windows
 
 ### PFW408
 
-Retired in 3.0.0: per-client access is now a grant per protocol; see [PFW404](#pfw404). This number is never reused.
+Retired in 3.0.0: per-client access is now a grant per protocol; see [PFW409](#pfw409). This number is never reused.
 
 **A WSL client was refused: no SSH access.** The distribution is paired, but use of the Windows SSH keys is a separate
 permission; the relay shows [PFW304](#pfw304).
@@ -426,6 +429,17 @@ permission; the relay shows [PFW304](#pfw304).
 - After `pfw client replace`, this permission must be granted again.
 
 See [Using Windows-Hosted SSH Keys](wsl-windows-ssh-agent.md) for what this permission allows.
+
+Raised by: Windows
+
+### PFW409
+
+**A WSL client was refused: protocol not granted.** The client is paired and a module installed on Windows serves the
+protocol it asked for, but this client has no grant for that protocol. This is recorded on Windows; the client only
+sees the connection close.
+
+- Grant it: `pfw client grant <client> <protocol>`, for example `pfw client grant wsl:archlinux pfw-ssh-agent/1`.
+- `pfw client list` shows the grants of each client. `pfw client replace` and `pfw client remove` delete them.
 
 Raised by: Windows
 
@@ -569,6 +583,86 @@ Raised by: Windows
 - If it repeats, run `pfw cache clear`. The next passphrase you choose to save creates a new passkey.
 
 Raised by: Windows
+
+## 7xx: Modules
+
+These codes come from the part of `pfw` that finds, installs and starts [modules](modules.md).
+
+### PFW701
+
+**A module manifest or report is invalid.** The `module.json` in the module directory is missing, is not valid JSON,
+names another module, names an executable that is not a plain file name in that directory, or declares a malformed
+protocol; or the module answered `pfw doctor` with something that is not a report.
+
+- Reinstall it: `pfw module install <name>`.
+- For a module in `PFW_MODULES_DIR`, reinstall it with the package manager that provides it.
+
+Raised by: core
+
+### PFW702
+
+**A module is not compatible with this `pfw`.** Each module declares the version of the module contract it was built
+for, and `pfw` supports a range of them. A module outside that range is neither installed nor started.
+
+- If the module is older than `pfw`: `pfw module update <name>`.
+- If the module needs a newer `pfw`: update `pfw` first.
+- `pfw module install <name>` picks the newest release this `pfw` supports; `<name>@<version>` of an incompatible
+  release is refused before anything is downloaded.
+
+Raised by: core
+
+### PFW703
+
+**The module is not installed or not published.** No installed module has this name, no installed module declares the
+protocol a channel asked for, or no release of the module has a build for this system.
+
+- `pfw module list` shows the installed modules.
+- `pfw module install <name>` installs one.
+- On Windows, the broker records this code when a client asks for a protocol no installed module serves; the client
+  only sees the connection close.
+
+Raised by: core
+
+### PFW704
+
+**A module could not be downloaded.** The list of releases, the `module.json` of the release or the module file could
+not be fetched over HTTPS, or the file is larger than a module can be.
+
+- Check the connection and try again.
+- Or download the module file and the `module.json` of the release into one directory and run
+  `pfw module install --path <file>`.
+
+Raised by: core
+
+### PFW705
+
+**A module file failed verification.** Its SHA-256 does not match the `module.json` of its release, or, on Windows,
+its Authenticode signature is missing, invalid, or from another publisher than `pfw.exe`. Nothing was installed and the
+file was never run.
+
+- Download it again from the release page.
+- `--allow-unverified` skips these checks; use it only with `--path` for a module you built yourself.
+
+Raised by: core
+
+### PFW706
+
+**This module belongs to a package manager.** It is installed in `PFW_MODULES_DIR`, which `pfw` lists but never
+changes, so `pfw module install`, `update` and `remove` refuse it.
+
+- Update or remove it with the package manager that installed it.
+
+Raised by: core
+
+### PFW707
+
+**A module did not finish in time.** It did not answer `pfw doctor` within 10 seconds, or, on Windows, it kept running
+for 30 seconds after the client of its session left. `pfw` stopped it.
+
+- Update it: `pfw module update <name>`.
+- If it repeats, run it with `PFW_VERBOSE=1` to see where it stops.
+
+Raised by: core
 
 ## 9xx: General
 

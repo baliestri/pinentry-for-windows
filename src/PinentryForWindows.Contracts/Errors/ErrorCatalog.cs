@@ -19,6 +19,7 @@ public static class ErrorCatalog {
       4 => Broker(code),
       5 => GnuPg(code),
       6 => Prompt(code),
+      7 => Modules(code),
       var _ => General(code)
     };
 
@@ -159,6 +160,9 @@ public static class ErrorCatalog {
       ErrorCode.ClientRejectedNoSshAccess => new ErrorInfo("a WSL client was refused: no SSH access",
         "the client is paired, but use of the Windows SSH keys must be granted separately",
         "pfw client approve-ssh <client.cer>", ErrorOwner.Windows, true),
+      ErrorCode.ClientRejectedNoGrant => new ErrorInfo("a WSL client was refused: protocol not granted",
+        "the client is paired, but the protocol it asked for needs its own grant",
+        "pfw client grant <client> <protocol>", ErrorOwner.Windows),
       var _ => _unexpected
     };
 
@@ -215,6 +219,34 @@ public static class ErrorCatalog {
       ErrorCode.HelloCacheUnavailable => new ErrorInfo("the Windows Hello cache could not be used",
         "the verification was cancelled or failed, or Windows Hello or its passkey is unavailable",
         "type the passphrase normally; if it repeats: pfw cache clear", ErrorOwner.Windows),
+      var _ => _unexpected
+    };
+
+  private static ErrorInfo Modules(ErrorCode code)
+    => code switch {
+      ErrorCode.ModuleManifestInvalid => new ErrorInfo("a module manifest or report is invalid",
+        "module.json is missing or does not match its module, or the module returned an unreadable doctor report",
+        "reinstall the module: pfw module install <name>", ErrorOwner.Core),
+      ErrorCode.ModuleContractIncompatible => new ErrorInfo("a module is not compatible with this pfw",
+        "the module was built for a module contract version this pfw does not support",
+        "update the module with 'pfw module update <name>', or update pfw", ErrorOwner.Core),
+      ErrorCode.ModuleNotFound => new ErrorInfo("the module is not installed or not published",
+        "no installed module, or no published release for this system, matches the name or protocol",
+        "list the installed modules with: pfw module list", ErrorOwner.Core),
+      ErrorCode.ModuleDownloadFailed => new ErrorInfo("a module could not be downloaded",
+        "the release list, its module.json or the module file could not be fetched over HTTPS",
+        "check the connection and try again, or install a downloaded file with: pfw module install --path <file>",
+        ErrorOwner.Core),
+      ErrorCode.ModuleVerificationFailed => new ErrorInfo("a module file failed verification",
+        "its SHA-256 does not match module.json, or its Windows signature is missing or from another publisher",
+        "download it again from the release page; use --allow-unverified only for a module you built",
+        ErrorOwner.Core),
+      ErrorCode.ModuleExternallyManaged => new ErrorInfo("this module belongs to a package manager",
+        "it is installed in PFW_MODULES_DIR, which pfw reads but never changes",
+        "update or remove it with the package manager that installed it", ErrorOwner.Core),
+      ErrorCode.ModuleTimedOut => new ErrorInfo("a module did not finish in time",
+        "it did not answer the doctor, or kept running after its session ended",
+        "update it with 'pfw module update <name>'; if it repeats, run it with PFW_VERBOSE=1", ErrorOwner.Core),
       var _ => _unexpected
     };
 

@@ -72,8 +72,22 @@ public sealed partial class ErrorCatalogTests {
   [InlineData(ErrorCode.AgentSocketUnavailable, ErrorOwner.Tunnel)]
   [InlineData(ErrorCode.SshAgentPipeUntrusted, ErrorOwner.Tunnel)]
   [InlineData(ErrorCode.ClientNotFound, ErrorOwner.Windows)]
+  [InlineData(ErrorCode.ClientRejectedNoGrant, ErrorOwner.Windows)]
+  [InlineData(ErrorCode.ModuleManifestInvalid, ErrorOwner.Core)]
+  [InlineData(ErrorCode.ModuleTimedOut, ErrorOwner.Core)]
   public void Codes_belong_to_their_owner(ErrorCode code, ErrorOwner owner)
     => Assert.Equal(owner, ErrorCatalog.Get(code).Owner);
+
+  [Fact]
+  public void Module_codes_live_in_the_7xx_block()
+    => Assert.All(
+      Enum.GetValues<ErrorCode>().Where(static code => code.ToString().StartsWith("Module", StringComparison.Ordinal)),
+      static code => Assert.InRange((int)code, 700, 799));
+
+  [Fact]
+  public void The_7xx_block_belongs_to_the_core()
+    => Assert.All(Enum.GetValues<ErrorCode>().Where(static code => (int)code / 100 == 7),
+      static code => Assert.Equal(ErrorOwner.Core, ErrorCatalog.Get(code).Owner));
 
   [Fact]
   public void Code_text_has_the_pfw_prefix()
