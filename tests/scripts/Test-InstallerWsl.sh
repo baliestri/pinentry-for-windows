@@ -2,7 +2,9 @@
 set -euo pipefail
 
 repo="$(realpath -- "$(dirname -- "${BASH_SOURCE[0]}")/../..")"
-[[ -d "${repo}/artifacts" ]] || { printf 'Repository artifacts directory missing.\n' >&2; exit 1; }
+[[ -d "${repo}/artifacts" ]] || {
+  printf 'Repository artifacts directory missing.\n' >&2; exit 1
+}
 root="$(mktemp -d "${repo}/artifacts/installer-wsl-test.XXXXXX")"
 trap 'rm -rf -- "$root"' EXIT
 
@@ -12,7 +14,7 @@ mkdir -p "${HOME}/.local/bin" "${HOME}/.config/PinentryForWindows/relay" \
   "${root}/fake-bin" "${root}/gnupg"
 export PATH="${root}/fake-bin:${PATH}"
 
-cat > "${root}/fake-bin/gpgconf" <<'EOF'
+cat > "${root}/fake-bin/gpgconf" << 'EOF'
 #!/usr/bin/env bash
 if [[ "$1" == '--list-dirs' && "$2" == 'homedir' ]]; then
   printf '%s\n' "${PFW_TEST_ROOT}/gnupg"
@@ -24,7 +26,7 @@ fi
 EOF
 chmod 755 "${root}/fake-bin/gpgconf"
 
-cat > "${root}/relay-stub" <<'EOF'
+cat > "${root}/relay-stub" << 'EOF'
 #!/usr/bin/env bash
 if [[ "$1" != 'identity' ]]; then exit 2; fi
 case "$2" in
@@ -59,9 +61,17 @@ esac
 EOF
 
 case "$(uname -m)" in
-  x86_64) asset='pfw-linux-x86_64'; legacy_asset='pfw-relay-linux-x86_64' ;;
-  aarch64) asset='pfw-linux-aarch64'; legacy_asset='pfw-relay-linux-aarch64' ;;
-  *) printf 'Unsupported test architecture.\n' >&2; exit 1 ;;
+  x86_64)
+    asset='pfw-linux-x86_64'
+    legacy_asset='pfw-relay-linux-x86_64'
+    ;;
+  aarch64)
+    asset='pfw-linux-aarch64'
+    legacy_asset='pfw-relay-linux-aarch64'
+    ;;
+  *)
+    printf 'Unsupported test architecture.\n' >&2; exit 1
+    ;;
 esac
 installed="${HOME}/.local/bin/pfw"
 legacy_installed="${HOME}/.local/bin/${legacy_asset}"
@@ -78,7 +88,9 @@ if cat "${repo}/tools/setup-wsl.sh" | bash -s -- --revoked-on-windows > "${root}
   printf 'Revocation flag was accepted without uninstall.\n' >&2
   exit 1
 fi
-[[ -f "${config_dir}/client.pfx" ]] || { printf 'Invalid invocation altered private key.\n' >&2; exit 1; }
+[[ -f "${config_dir}/client.pfx" ]] || {
+  printf 'Invalid invocation altered private key.\n' >&2; exit 1
+}
 
 cat "${repo}/tools/setup-wsl.sh" | bash -s -- --uninstall > "${root}/first-output"
 if ! grep -Fq 'pfw.exe client remove' "${root}/first-output"; then
@@ -96,7 +108,7 @@ fi
 install -m 755 "${root}/relay-stub" "$installed"
 bash "${repo}/tools/setup-wsl.sh" --uninstall --revoked-on-windows > "${root}/second-output"
 [[ ! -e "$installed" && ! -e "${config_dir}/client.pfx" &&
-   ! -e "${config_dir}/client.cer" && ! -e "${config_dir}/broker.cer" ]]
+  ! -e "${config_dir}/client.cer" && ! -e "${config_dir}/broker.cer" ]]
 [[ -f "${config_dir}/keep.txt" ]]
 grep -Fq -- "identity remove ${config_dir}" "${root}/calls"
 
@@ -106,7 +118,7 @@ bash "${repo}/tools/setup-wsl.sh" --uninstall --revoked-on-windows > "${root}/fa
 [[ ! -e "${config_dir}/client.pfx" && ! -e "${config_dir}/client.cer" ]]
 [[ -f "${config_dir}/keep.txt" ]]
 
-cat > "${root}/fake-bin/curl" <<'EOF'
+cat > "${root}/fake-bin/curl" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 destination=''
@@ -154,7 +166,7 @@ fi
 
 printf 'renewed broker certificate\n' > "${root}/renewed-broker.cer"
 if bash "${repo}/tools/setup-wsl.sh" --broker-certificate "${root}/renewed-broker.cer" \
-     > "${root}/repin-output" 2>&1; then
+  > "${root}/repin-output" 2>&1; then
   printf 'A different broker certificate replaced the pin without --replace-broker.\n' >&2
   exit 1
 fi

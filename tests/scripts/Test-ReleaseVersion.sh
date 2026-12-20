@@ -11,7 +11,7 @@ mkdir "$root/source"
 git -C "$root/source" init -q
 git -C "$root/source" config user.name 'Release version test'
 git -C "$root/source" config user.email 'release-version@invalid.test'
-cat > "$root/source/VersionFixture.csproj" <<'EOF'
+cat > "$root/source/VersionFixture.csproj" << 'EOF'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -20,7 +20,7 @@ cat > "$root/source/VersionFixture.csproj" <<'EOF'
   <Import Project="$(VersionTargetsPath)" Condition="'$(VersionTargetsPath)' != ''" />
 </Project>
 EOF
-cat > "$root/source/Program.cs" <<'EOF'
+cat > "$root/source/Program.cs" << 'EOF'
 using System;
 using System.Diagnostics;
 using System.Reflection;
@@ -67,9 +67,11 @@ expect_failure 'v2.1.0' "$candidate"
 
 # Consume exactly the environment file that the workflow supplies to later steps.
 set -a
+# shellcheck source=/dev/null # The file is written by prepare-release-build.sh during this test.
 source "$root/github-env"
 set +a
 [[ "$RELEASE_VERSION" == 2.1.0 ]]
+# shellcheck disable=SC2154 # ReleaseVersion comes from the sourced environment file above.
 [[ "$ReleaseVersion" == 2.1.0 ]]
 
 targets="$repo/build/Versioning.targets"
@@ -80,7 +82,7 @@ fi
 write_fixture() {
   local dir="$1" prefix="$2"
   mkdir -p "$dir"
-  cat > "$dir/VersionFixture.csproj" <<EOF
+  cat > "$dir/VersionFixture.csproj" << EOF
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -90,7 +92,7 @@ write_fixture() {
   <Import Project="$targets" />
 </Project>
 EOF
-  cat > "$dir/Program.cs" <<'EOF'
+  cat > "$dir/Program.cs" << 'EOF'
 using System;
 using System.Diagnostics;
 using System.Linq;

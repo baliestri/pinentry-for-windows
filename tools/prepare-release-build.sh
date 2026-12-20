@@ -20,7 +20,7 @@ fi
 git tag "$tag" "$candidate"
 git checkout --detach "refs/tags/$tag" > /dev/null
 if [[ "$(git rev-parse HEAD)" != "$candidate" ]] ||
-   [[ "$(git describe --tags --long --match 'v*')" != "$tag"-0-g* ]]; then
+  [[ "$(git describe --tags --long --match 'v*')" != "$tag"-0-g* ]]; then
   echo 'Release tag or Git version does not match the candidate.' >&2
   exit 1
 fi

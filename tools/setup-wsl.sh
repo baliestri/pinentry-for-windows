@@ -17,14 +17,29 @@ while (($#)); do
   case "$1" in
     --broker-certificate)
       broker_certificate="${2:?missing certificate path}"
-      shift 2 ;;
-    --activate) activate=true; shift ;;
-    --renew) renew=true; shift ;;
-    --replace-broker) replace_broker=true; shift ;;
-    --replace) replace=true; shift ;;
-    --uninstall) uninstall=true; shift ;;
-    --revoked-on-windows) revoked_on_windows=true; shift ;;
-    *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
+      shift 2
+      ;;
+    --activate)
+      activate=true; shift
+      ;;
+    --renew)
+      renew=true; shift
+      ;;
+    --replace-broker)
+      replace_broker=true; shift
+      ;;
+    --replace)
+      replace=true; shift
+      ;;
+    --uninstall)
+      uninstall=true; shift
+      ;;
+    --revoked-on-windows)
+      revoked_on_windows=true; shift
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2; exit 2
+      ;;
   esac
 done
 
@@ -46,7 +61,9 @@ fi
 case "$(uname -m)" in
   x86_64) arch='x86_64' ;;
   aarch64) arch='aarch64' ;;
-  *) printf 'Unsupported WSL architecture.\n' >&2; exit 1 ;;
+  *)
+    printf 'Unsupported WSL architecture.\n' >&2; exit 1
+    ;;
 esac
 
 asset="pfw-linux-${arch}"
@@ -55,7 +72,7 @@ installed="${bin_dir}/pfw"
 legacy_installed="${bin_dir}/pfw-relay-linux-${arch}"
 
 if "$uninstall"; then
-  if command -v gpgconf >/dev/null 2>&1; then
+  if command -v gpgconf > /dev/null 2>&1; then
     homedir="$(gpgconf --list-dirs homedir)"
     config="${homedir}/gpg-agent.conf"
     if [[ -f "$config" ]] && grep -Eq '^[[:space:]]*pinentry-program[[:space:]]' "$config"; then
@@ -78,7 +95,7 @@ if "$uninstall"; then
       "$legacy_installed" identity remove "$config_dir"
     else
       rm -f -- "${config_dir}/client.pfx" "${config_dir}/client.cer" "${config_dir}/broker.cer"
-      rmdir -- "$config_dir" 2>/dev/null || true
+      rmdir -- "$config_dir" 2> /dev/null || true
     fi
     printf 'Local pfw identity removed after confirmed Windows removal.\n'
   elif [[ -f "${config_dir}/client.pfx" || -f "${config_dir}/client.cer" ]]; then
@@ -95,7 +112,7 @@ if "$uninstall"; then
 fi
 
 for executable in curl sha256sum gpgconf; do
-  command -v "$executable" >/dev/null 2>&1 || {
+  command -v "$executable" > /dev/null 2>&1 || {
     printf 'Required command not found: %s\n' "$executable" >&2
     exit 1
   }
