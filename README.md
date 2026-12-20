@@ -4,11 +4,6 @@ Use the familiar **Windows Security** window to enter GnuPG passphrases on Windo
 cache uses **Windows Hello** before returning a saved passphrase. Your private keys and `gpg-agent` stay where they are;
 the WSL relay forwards only the pinentry conversation to the Windows desktop.
 
-`pfw` is a pinentry and nothing else: a local one on Windows, and one in WSL2 that asks on the Windows desktop.
-Forwarding the Windows `gpg-agent` and SSH agent into WSL2, which 2.2.0 through 2.3.x included, is moving to an
-optional `tunnel` module that has not been published yet. If you need that forwarding, stay on 2.3.x until the module
-is released; see [Windows-hosted keys](#windows-hosted-gnupg-and-ssh-keys).
-
 ## What it looks like
 
 | Signing request from Windows                                                                                                               | Signing request from WSL2 (`archlinux`)                                                                                                           |
