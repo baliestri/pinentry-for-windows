@@ -1,5 +1,8 @@
 # Using Windows-Hosted SSH Keys from WSL2 and Dev Containers
 
+> These steps apply to 2.2.0 through 2.3.x. In 3.0.0, forwarding moves to the tunnel module; this guide will be
+> rewritten for it.
+
 When your SSH key is served by an agent on **Windows**, such as the authentication key of a YubiKey through GnuPG,
 `pfw-relay` can make it available to `ssh`, `git` and other programs in WSL2. The key stays on Windows; WSL2 only asks
 for signatures.

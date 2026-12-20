@@ -7,20 +7,32 @@ in the [README](README.md).
 
 - The .NET 10 SDK. Published executables are Native AOT.
 - Windows 11 24H2 or newer with PowerShell 7 (`pwsh`) for the Windows project and its scripts.
-- WSL2 for the Linux relay. A Native AOT publish on Linux also needs `clang` and `zlib1g-dev` (or your
+- WSL2 for the Linux `pfw`. A Native AOT publish on Linux also needs `clang` and `zlib1g-dev` (or your
   distribution's equivalents).
 
 ## Project layout
 
 The source is grouped by responsibility:
 
-| Project                      | Responsibility                                                  |
-| :--------------------------- | :-------------------------------------------------------------- |
-| `PinentryForWindows.Core`    | Assuan commands and abstractions; no Windows API dependency.    |
-| `PinentryForWindows.Windows` | Windows executable: broker, cache, and UI. Publishes `pfw.exe`. |
-| `PinentryForWindows.Linux`   | Linux connection and certificate validation. Publishes `pfw`.   |
+| Project                        | Responsibility                                                                         |
+| :----------------------------- | :------------------------------------------------------------------------------------- |
+| `PinentryForWindows.Contracts` | Error catalog (codes with an owner and retired codes) and the registered protocols.    |
+| `PinentryForWindows.Cli`       | Console output, theme, error reporting, and the command registry shared by both `pfw`. |
+| `PinentryForWindows.Core`      | Assuan commands and abstractions; no Windows API dependency.                           |
+| `PinentryForWindows.Windows`   | Windows executable: broker, paired clients, cache, and UI. Publishes `pfw.exe`.        |
+| `PinentryForWindows.Linux`     | Linux connection, identity, and certificate validation. Publishes `pfw`.               |
 
-The release workflow renames the two outputs to the architecture-suffixed assets listed in the README.
+All of them live under `src/`. Each has a test project under `tests/` with the same name plus `.Tests`; the error assertion
+helper in `tests/Shared/` is linked into the Windows and Linux test projects. The PowerShell and Bash validation scripts are in `tests/scripts/`. The release
+workflow renames the two executables to the architecture-suffixed assets listed in the README
+(`pfw-windows-<arch>.exe` and `pfw-linux-<arch>`).
+
+## Versions
+
+No version is written in the repository. `build/Versioning.targets` takes it from Git: a build on a `v*` tag gets that
+version, a build after the tag gets the tag plus the commit count and hash (`2.3.1+16.g12ad86d`), and a build without a
+matching tag, or outside a Git checkout, gets `0.0.0-dev`. The release workflow passes the version explicitly as
+`ReleaseVersion` (`MAJOR.MINOR.PATCH`). `tests/scripts/Test-ReleaseVersion.sh` checks this in a disposable clone.
 
 ## Build and test on Windows
 
@@ -36,7 +48,14 @@ pwsh -NoProfile -File tests/scripts/Test-BridgeSetup.ps1
 ```
 
 The test runner is Microsoft.Testing.Platform, so `dotnet test` takes an explicit `--solution` or `--project`
-argument, and VSTest filters do not apply.
+argument, and VSTest filters do not apply. To run one project, or one test class in it, use `--project` and
+`--filter-class`:
+
+```powershell
+dotnet test --project tests/PinentryForWindows.Windows.Tests/PinentryForWindows.Windows.Tests.csproj
+dotnet test --project tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj `
+  --filter-class "PinentryForWindows.Contracts.Tests.ErrorCatalogTests"
+```
 
 The protocol script (`Test-PinentryForWindows.ps1`) defaults to non-interactive checks with an isolated cache under
 `artifacts/`. Add `-Interactive -RequireWindowsHelloCache` for Windows Security and Hello checks. Add
@@ -44,11 +63,14 @@ The protocol script (`Test-PinentryForWindows.ps1`) defaults to non-interactive 
 temporary GnuPG home; use only the script's dummy passphrase (`teste123` by default). The installer test uses a fake
 `gpgconf` and never changes the primary agent configuration.
 
-## Build and test the Linux relay
+## Build and test the Linux pfw
 
-Test the Core and Linux projects separately in WSL2; the solution itself targets Windows:
+Test the projects that target `net10.0` separately in WSL2; the solution itself targets Windows. Work from a copy
+outside `/mnt`, so the `obj/` directories of Windows and Linux builds do not mix:
 
 ```bash
+dotnet test --project tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj -c Debug
+dotnet test --project tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj -c Debug
 dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Debug
 dotnet test --project tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj -c Debug
 dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj -c Release -r linux-x64

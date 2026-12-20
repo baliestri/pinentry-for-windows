@@ -1,5 +1,8 @@
 # Using Windows-Hosted GnuPG Keys from WSL2 and Dev Containers
 
+> These steps apply to 2.2.0 through 2.3.x. In 3.0.0, forwarding moves to the tunnel module; this guide will be
+> rewritten for it.
+
 By default, Pinentry for Windows only forwards **pinentry** prompts from WSL2 to the Windows desktop — private keys stay
 in whichever environment owns them.
 

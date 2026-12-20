@@ -219,7 +219,7 @@ Raised by: Linux
 
 **This client certificate is already paired.** Nothing else is needed to use the pinentry from that distribution.
 
-- To change its name, run `pfw client revoke <client.cer>` and approve it again.
+- To change its name, run `pfw client remove <client.cer>` and approve it again.
 
 Raised by: Windows
 
@@ -386,7 +386,7 @@ Retired in 3.0.0: per-client access is now a grant per protocol; see [PFW404](#p
 **A WSL client was refused: no `gpg-agent` access.** The distribution is paired for pinentry only. Access to the Windows
 `gpg-agent` is a separate permission; the relay shows [PFW304](#pfw304).
 
-- To allow it, run `pfw client approve-agent <client.cer>`. No restart is needed.
+- In 2.2.0 through 2.3.x, allow it with `pfw client approve-agent <client.cer>`. No restart is needed.
 - After `pfw client replace`, this permission must be granted again.
 
 To confirm, `pfw doctor` must show `(gpg-agent-extra)` next to the client. See
@@ -422,7 +422,7 @@ Retired in 3.0.0: per-client access is now a grant per protocol; see [PFW404](#p
 **A WSL client was refused: no SSH access.** The distribution is paired, but use of the Windows SSH keys is a separate
 permission; the relay shows [PFW304](#pfw304).
 
-- To allow it, run `pfw client approve-ssh <client.cer>`. No restart is needed.
+- In 2.2.0 through 2.3.x, allow it with `pfw client approve-ssh <client.cer>`. No restart is needed.
 - After `pfw client replace`, this permission must be granted again.
 
 See [Using Windows-Hosted SSH Keys](wsl-windows-ssh-agent.md) for what this permission allows.
