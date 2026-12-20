@@ -657,6 +657,7 @@ function Get-OwnedBrokerStartup {
 
   foreach ($path in $InstalledPaths) {
     # Releases before v2.2.0 registered '--broker "<dir>"'; an upgraded machine may still have that entry.
+    # Releases 2.2.0 through 2.3.x could append agent forwarding flags; entries written now have none.
     $pattern = '^"' + [regex]::Escape($path) + '" (?:broker start|--broker) "(?<directory>[^"]+)"' +
       '(?: --enable-gpg-agent(?: --gpg-extra-socket "[^"]+")?)?' +
       '(?: --enable-ssh-agent(?: --ssh-agent-pipe "[^"]+")?)?$'

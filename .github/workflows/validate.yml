@@ -195,7 +195,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang zlib1g-dev
 
-      - name: Test Core, relay and isolated WSL setup
+      - name: Test Core, Linux and isolated WSL setup
         run: |
           set -euo pipefail
           mkdir -p artifacts
@@ -210,7 +210,7 @@ jobs:
           dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj \
             -c Release -r "$RUNTIME" -o "$RUNNER_TEMP/publish-$RUNTIME"
 
-      - name: Smoke test published Linux relay identity
+      - name: Smoke test published Linux pfw identity
         run: |
           set -euo pipefail
           executable="$RUNNER_TEMP/publish-$RUNTIME/pfw"
@@ -219,7 +219,7 @@ jobs:
           if [[ -n "${RELEASE_VERSION:-}" ]]; then
             cli_version="$("$executable" --version)"
             [[ "$cli_version" =~ ^Pinentry\ for\ Windows\ v${RELEASE_VERSION}\ \([0-9a-f]+\ [0-9]{4}-[0-9]{2}-[0-9]{2},\ zlib/libpng\ License\)$ ]] || {
-              echo "Wrong release relay CLI version: $cli_version" >&2
+              echo "Wrong release Linux CLI version: $cli_version" >&2
               exit 1
             }
           fi
@@ -238,14 +238,14 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/artifacts"
           install -m 0755 "$RUNNER_TEMP/publish-$RUNTIME/pfw" \
-            "$RUNNER_TEMP/artifacts/pfw-relay-linux-$ASSET_ARCH"
-          test -s "$RUNNER_TEMP/artifacts/pfw-relay-linux-$ASSET_ARCH"
+            "$RUNNER_TEMP/artifacts/pfw-linux-$ASSET_ARCH"
+          test -s "$RUNNER_TEMP/artifacts/pfw-linux-$ASSET_ARCH"
 
       - name: Upload ${{ matrix.runtime }} release binary
         if: inputs.upload_assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pinentry-relay-${{ matrix.asset_arch }}
-          path: ${{ runner.temp }}/artifacts/pfw-relay-linux-${{ matrix.asset_arch }}
+          name: pinentry-linux-${{ matrix.asset_arch }}
+          path: ${{ runner.temp }}/artifacts/pfw-linux-${{ matrix.asset_arch }}
           if-no-files-found: error
           compression-level: 0

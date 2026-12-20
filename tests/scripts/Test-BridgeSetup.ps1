@@ -1,7 +1,15 @@
 <#
 Checks no-argument bridge bootstrap from a streamed script using a disposable
 gpgconf. Missing pinentry must be reported before broker or registry changes.
+Then pairs a disposable client certificate with a built pfw.exe in a disposable
+broker directory, lists it and removes it. The default executable is the newest
+Release or Debug build under src/PinentryForWindows.Windows/bin; pass
+-PfwExecutable to use another one. No autostart or registry entry is written.
 #>
+
+param(
+  [string]$PfwExecutable
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -84,6 +92,55 @@ try {
     throw 'Bridge created broker material before validating the executable.'
   }
   Write-Host 'Streamed bridge bootstrap decoded gpgconf bindir and failed closed: PASS'
+
+  if ([string]::IsNullOrWhiteSpace($PfwExecutable)) {
+    $PfwExecutable = @('Release', 'Debug') |
+      ForEach-Object { Join-Path $repo 'src/PinentryForWindows.Windows/bin' $_ 'net10.0-windows10.0.26100.0/pfw.exe' } |
+      Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+      Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending |
+      Select-Object -First 1
+    if (-not $PfwExecutable) {
+      throw 'No built pfw.exe was found; build the solution or pass -PfwExecutable.'
+    }
+  }
+  $PfwExecutable = [System.IO.Path]::GetFullPath($PfwExecutable)
+
+  $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
+  try {
+    $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
+      'CN=pfw-bridge-test', $key, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    $certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-1), [DateTimeOffset]::UtcNow.AddDays(1))
+    try {
+      $clientCertificate = Join-Path $root 'client.cer'
+      [System.IO.File]::WriteAllBytes($clientCertificate,
+        $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+    }
+    finally {
+      $certificate.Dispose()
+    }
+  }
+  finally {
+    $key.Dispose()
+  }
+
+  & ([scriptblock]::Create($source)) -ExecutablePath $PfwExecutable -BrokerDirectory $broker `
+    -Distribution pfw-bridge-test -RelayCertificatePath $clientCertificate -NoAutostart | Out-Null
+
+  $listed = @(& $PfwExecutable client list --broker-dir $broker)
+  if ($LASTEXITCODE -ne 0 -or @($listed | Where-Object { $_ -like 'wsl:pfw-bridge-test  *' }).Count -ne 1) {
+    throw "client list did not show the disposable pairing: $( $listed -join ' | ' )"
+  }
+
+  $removed = @(& $PfwExecutable client remove wsl:pfw-bridge-test --yes --broker-dir $broker)
+  if ($LASTEXITCODE -ne 0) {
+    throw "client remove failed: $( $removed -join ' | ' )"
+  }
+
+  $listed = @(& $PfwExecutable client list --broker-dir $broker)
+  if ($LASTEXITCODE -ne 0 -or ($listed -join "`n") -ne 'No paired clients.') {
+    throw "client remove left the pairing in place: $( $listed -join ' | ' )"
+  }
+  Write-Host 'Bridge pairing listed and removed with pfw client list/remove: PASS'
 }
 finally {
   $env:PATH = $oldPath

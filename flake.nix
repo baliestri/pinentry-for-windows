@@ -1,5 +1,5 @@
 {
-  description = "WSL2 relay for Pinentry for Windows (pfw-relay)";
+  description = "WSL2 pinentry for Pinentry for Windows (pfw)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";

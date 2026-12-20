@@ -20,7 +20,7 @@ buildDotnetModule {
 
   executables = [ "pfw" ];
 
-  # systemd and gpg-agent must start this wrapper: the program inside it cannot find the .NET runtime by itself.
+  # gpg-agent must start this wrapper: the program inside it cannot find the .NET runtime by itself.
   makeWrapperArgs = [
     "--set"
     "PFW_RELAY_LAUNCHER"
@@ -45,7 +45,7 @@ buildDotnetModule {
   ];
 
   meta = with lib; {
-    description = "WSL2 relay for Pinentry for Windows (Assuan pinentry, S.gpg-agent.extra and SSH agent bridge)";
+    description = "WSL2 pinentry for Pinentry for Windows (pfw)";
     homepage = "https://github.com/baliestri/pinentry-for-windows";
     license = licenses.zlib;
     platforms = [

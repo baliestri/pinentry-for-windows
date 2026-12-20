@@ -59,18 +59,20 @@ esac
 EOF
 
 case "$(uname -m)" in
-  x86_64) asset='pfw-relay-linux-x86_64' ;;
-  aarch64) asset='pfw-relay-linux-aarch64' ;;
+  x86_64) asset='pfw-linux-x86_64'; legacy_asset='pfw-relay-linux-x86_64' ;;
+  aarch64) asset='pfw-linux-aarch64'; legacy_asset='pfw-relay-linux-aarch64' ;;
   *) printf 'Unsupported test architecture.\n' >&2; exit 1 ;;
 esac
-installed="${HOME}/.local/bin/${asset}"
+installed="${HOME}/.local/bin/pfw"
+legacy_installed="${HOME}/.local/bin/${legacy_asset}"
 config_dir="${HOME}/.config/PinentryForWindows/relay"
-install -m 755 "${root}/relay-stub" "$installed"
+# The first uninstall starts from a 2.x installation, which used the asset name as the binary name.
+install -m 755 "${root}/relay-stub" "$legacy_installed"
 printf 'disposable private key\n' > "${config_dir}/client.pfx"
 printf 'disposable public certificate\n' > "${config_dir}/client.cer"
 printf 'disposable broker pin\n' > "${config_dir}/broker.cer"
 printf 'unrelated setting\n' > "${config_dir}/keep.txt"
-printf 'default-cache-ttl 300\npinentry-program %s\n' "$installed" > "${root}/gnupg/gpg-agent.conf"
+printf 'default-cache-ttl 300\npinentry-program %s\n' "$legacy_installed" > "${root}/gnupg/gpg-agent.conf"
 
 if cat "${repo}/tools/setup-wsl.sh" | bash -s -- --revoked-on-windows > "${root}/invalid-output" 2>&1; then
   printf 'Revocation flag was accepted without uninstall.\n' >&2
@@ -79,12 +81,12 @@ fi
 [[ -f "${config_dir}/client.pfx" ]] || { printf 'Invalid invocation altered private key.\n' >&2; exit 1; }
 
 cat "${repo}/tools/setup-wsl.sh" | bash -s -- --uninstall > "${root}/first-output"
-if ! grep -qi 'revoke' "${root}/first-output"; then
-  printf 'Uninstall did not explain Windows revocation before identity removal.\n' >&2
+if ! grep -Fq 'pfw.exe client remove' "${root}/first-output"; then
+  printf 'Uninstall did not explain the Windows pairing removal before identity removal.\n' >&2
   exit 1
 fi
 grep -Fq 'https://exec.baliestri.dev/pfw-setup-wsl.sh' "${root}/first-output"
-[[ ! -e "$installed" && -f "${config_dir}/client.pfx" && -f "${config_dir}/client.cer" ]]
+[[ ! -e "$legacy_installed" && -f "${config_dir}/client.pfx" && -f "${config_dir}/client.cer" ]]
 grep -q '^default-cache-ttl 300$' "${root}/gnupg/gpg-agent.conf"
 if grep -q '^pinentry-program ' "${root}/gnupg/gpg-agent.conf"; then
   printf 'Uninstall kept its GnuPG setting.\n' >&2
@@ -129,10 +131,20 @@ cat "${repo}/tools/setup-wsl.sh" | bash > "${root}/pipe-install-output"
 grep -Fq 'https://exec.baliestri.dev/pfw-setup-bridge.ps1' "${root}/pipe-install-output"
 grep -Fq 'https://exec.baliestri.dev/pfw-setup-wsl.sh' "${root}/pipe-install-output"
 
+[[ "$(cat "${root}/pipe-install-output")" == *"pfw installed at: ${installed}"* ]]
+
+# Activation takes over a 2.x pinentry-program line without --replace and removes the old binary.
+install -m 755 "${root}/relay-stub" "$legacy_installed"
+printf 'default-cache-ttl 300\npinentry-program %s\n' "$legacy_installed" > "${root}/gnupg/gpg-agent.conf"
 printf 'disposable broker certificate\n' > "${root}/broker.cer"
 cat "${repo}/tools/setup-wsl.sh" | bash -s -- \
   --broker-certificate "${root}/broker.cer" --activate > "${root}/pipe-activate-output"
-grep -Fq "pinentry-program ${installed}" "${root}/gnupg/gpg-agent.conf"
+grep -Fxq "pinentry-program ${installed}" "${root}/gnupg/gpg-agent.conf"
+if grep -Fq "$legacy_installed" "${root}/gnupg/gpg-agent.conf"; then
+  printf 'Activation kept the 2.x pinentry-program line.\n' >&2
+  exit 1
+fi
+[[ ! -e "$legacy_installed" ]]
 [[ -s "${config_dir}/broker.cer" ]]
 
 if bash "${repo}/tools/setup-wsl.sh" --replace-broker > "${root}/replace-invalid-output" 2>&1; then
