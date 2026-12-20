@@ -28,6 +28,20 @@ the card. It may ask for the real card PIN; no card key is created or changed.
 Only use a disposable test passphrase. Test cache credentials are removed in cleanup.
 #>
 
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+  Justification = 'Interactive smoke test: colored progress, instructions and PASS/FAIL lines are for the person at the console, not pipeline data.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Configuration',
+  Justification = 'Read by Get-PinentryExecutable and Invoke-PinentryBuild through script scope.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Runtime',
+  Justification = 'Read by Get-PinentryExecutable through script scope.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'ExpectedPin',
+  Justification = 'Read by the scenario functions through script scope.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'TimeoutSeconds',
+  Justification = 'Read by Invoke-CheckedCommand and the Assuan session functions through script scope.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'NoBuild',
+  Justification = 'Read by Invoke-PinentryBuild through script scope.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Restore',
+  Justification = 'Read by Invoke-PinentryBuild through script scope.')]
 [CmdletBinding()]
 param(
   [string] $Configuration = 'Debug',
@@ -52,11 +66,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$Script:RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..' '..')
+$Script:RepoRoot = Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..' -AdditionalChildPath '..')
 $Script:SlnPath = Join-Path $Script:RepoRoot 'PinentryForWindows.slnx'
-$Script:ProjectDir = Join-Path $Script:RepoRoot 'src' 'PinentryForWindows.Windows'
+$Script:ProjectDir = Join-Path -Path $Script:RepoRoot -ChildPath 'src' -AdditionalChildPath 'PinentryForWindows.Windows'
 $Script:RunId = [Guid]::NewGuid().ToString('N').Substring(0, 12)
-$Script:TestDataDirectory = Join-Path $Script:RepoRoot 'artifacts' "pinentry-test-$Script:RunId"
+$Script:TestDataDirectory = Join-Path -Path $Script:RepoRoot -ChildPath 'artifacts' -AdditionalChildPath "pinentry-test-$Script:RunId"
 $Script:CreatedGpgHome = $null
 $Script:CreatedGpgRootLink = $null
 $Script:CreatedSubstDrive = $null
@@ -115,7 +129,7 @@ function Invoke-CheckedCommand {
 
   $psi = [System.Diagnostics.ProcessStartInfo]::new()
   $psi.FileName = $FilePath
-  $psi.Arguments = Join-ProcessArguments -Arguments $Arguments
+  $psi.Arguments = ConvertTo-ProcessArgumentLine -Arguments $Arguments
   $psi.WorkingDirectory = $WorkingDirectory
   $psi.UseShellExecute = $false
   $psi.RedirectStandardOutput = $true
@@ -184,7 +198,7 @@ $stderr
   }
 }
 
-function Join-ProcessArguments {
+function ConvertTo-ProcessArgumentLine {
   param([string[]] $Arguments)
 
   ($Arguments | ForEach-Object { ConvertTo-ProcessArgument $_ }) -join ' '
@@ -248,7 +262,7 @@ function Get-PinentryExecutable {
   $candidate.FullName
 }
 
-function Build-Pinentry {
+function Invoke-PinentryBuild {
   if ($NoBuild) {
     Write-Step 'Skipping build'
     return
@@ -264,6 +278,8 @@ function Build-Pinentry {
 }
 
 function Start-PinentrySession {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Test helper; it starts the pfw process under test with a disposable data directory.')]
   param([string] $ExecutablePath)
 
   $psi = [System.Diagnostics.ProcessStartInfo]::new()
@@ -296,6 +312,8 @@ function Start-PinentrySession {
 }
 
 function Stop-PinentrySession {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Test helper; it only ends the pfw process that Start-PinentrySession started.')]
   param([pscustomobject] $Session)
 
   if ($null -eq $Session -or $null -eq $Session.Process) {
@@ -308,6 +326,7 @@ function Stop-PinentrySession {
         [void](Send-AssuanCommand -Session $Session -Command 'BYE' -TimeoutSeconds 5)
       }
       catch {
+        Write-Verbose "BYE was not acknowledged; the process is killed below: $( $_.Exception.Message )"
       }
     }
   }
@@ -323,6 +342,7 @@ function Stop-PinentrySession {
           }
         }
         catch {
+          Write-Verbose "The pinentry process could not be killed; it has likely exited: $( $_.Exception.Message )"
         }
       }
     }
@@ -332,6 +352,8 @@ function Stop-PinentrySession {
 }
 
 function Set-ProcessEncoding {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Only sets properties of an in-memory ProcessStartInfo; no system state changes.')]
   param([System.Diagnostics.ProcessStartInfo] $StartInfo)
 
   $properties = $StartInfo.GetType().GetProperties().Name
@@ -425,8 +447,7 @@ function Invoke-AssuanScenario {
   param(
     [string] $Name,
     [string] $ExecutablePath,
-    [object[]] $Steps,
-    [switch] $AllowUi
+    [object[]] $Steps
   )
 
   Write-Case $Name
@@ -479,6 +500,8 @@ function Invoke-AssuanScenario {
 }
 
 function New-Step {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Only builds an in-memory scenario step object; no system state changes.')]
   param(
     [string] $Command,
     [string] $TerminalPattern = '^OK\b',
@@ -496,7 +519,7 @@ function New-Step {
   }
 }
 
-function Invoke-ProtocolAndOptionTests {
+function Invoke-ProtocolAndOptionTest {
   param([string] $ExecutablePath)
 
   Write-Step 'Protocol and option coverage'
@@ -623,7 +646,7 @@ function Invoke-CacheHitOrFallbackScenario {
   $passed
 }
 
-function Invoke-InteractivePinentryTests {
+function Invoke-InteractivePinentryTest {
   param([string] $ExecutablePath)
 
   Write-Step 'Interactive GETPIN, CredUI, cache, and Windows Hello coverage'
@@ -637,27 +660,27 @@ function Invoke-InteractivePinentryTests {
     New-Step 'SETTITLE Manual PIN Test'
     New-Step 'SETDESC Manual prompt without external cache'
     New-Step 'GETPIN' -RequiredPatterns @("(?m)^D $([Regex]::Escape($ExpectedPin) )$") -Instruction "Enter '$ExpectedPin' in the CredUI prompt."
-  ) -AllowUi)
+  ))
 
   [void](Invoke-AssuanScenario -Name 'GETPIN external cache enabled without key info still prompts' -ExecutablePath $ExecutablePath -Steps @(
     New-Step 'OPTION allow-external-password-cache'
     New-Step 'SETDESC External cache is enabled, but no key info was set'
     New-Step 'GETPIN' -RequiredPatterns @("(?m)^D $([Regex]::Escape($ExpectedPin) )$") -ForbiddenPatterns @('(?m)^S PASSWORD_FROM_CACHE$') -Instruction "No cache key exists for this request. Enter '$ExpectedPin' in the CredUI prompt."
-  ) -AllowUi)
+  ))
 
   [void](Invoke-AssuanScenario -Name 'GETPIN software key cache opt-in' -ExecutablePath $ExecutablePath -Steps @(
     New-Step 'OPTION allow-external-password-cache'
     New-Step "SETKEYINFO $cacheKey"
     New-Step 'SETDESC Please unlock the OpenPGP secret key:%0A%22Disposable Test <test@example.invalid>%22%0AID ABCDEF1234567890'
     New-Step 'GETPIN' -RequiredPatterns @("(?m)^D $([Regex]::Escape($ExpectedPin) )$") -Instruction "Confirm there is no username field. Enter '$ExpectedPin', check Remember, and approve Windows Hello enrollment."
-  ) -AllowUi)
+  ))
 
   [void](Invoke-AssuanScenario -Name 'smart-card PIN never uses external cache' -ExecutablePath $ExecutablePath -Steps @(
     New-Step 'OPTION allow-external-password-cache'
     New-Step 'SETDESC Please unlock the card%0A%0ANumber: 31 184 111%0AHolder: Test User'
     New-Step 'SETKEYINFO --clear'
     New-Step 'GETPIN' -RequiredPatterns @("(?m)^D $([Regex]::Escape($ExpectedPin) )$") -ForbiddenPatterns @('(?m)^S PASSWORD_FROM_CACHE$') -Instruction "Do not expect a Remember checkbox. Enter '$ExpectedPin' as a disposable card PIN."
-  ) -AllowUi)
+  ))
 
   [void](Invoke-CacheHitOrFallbackScenario -ExecutablePath $ExecutablePath -CacheKey $cacheKey)
 
@@ -666,14 +689,14 @@ function Invoke-InteractivePinentryTests {
     New-Step "SETKEYINFO $cacheKey"
     New-Step 'SETERROR Bad PIN'
     New-Step 'GETPIN' -RequiredPatterns @("(?m)^D $([Regex]::Escape($ExpectedPin) )$") -ForbiddenPatterns @('(?m)^S PASSWORD_FROM_CACHE$') -Instruction "Because SETERROR is set, Windows Hello/cache must be skipped. Enter '$ExpectedPin' manually."
-  ) -AllowUi)
+  ))
 
   [void](Invoke-AssuanScenario -Name 'GETPIN repeat success' -ExecutablePath $ExecutablePath -Steps @(
     New-Step "SETKEYINFO $repeatKey"
     New-Step 'SETDESC Repeat PIN prompt'
     New-Step 'SETREPEAT Repeat PIN prompt'
     New-Step 'GETPIN' -RequiredPatterns @('(?m)^S PIN_REPEATED$', "(?m)^D $([Regex]::Escape($ExpectedPin) )$") -Instruction "Enter '$ExpectedPin' in both CredUI prompts. Both titles should be 'Pinentry for Windows'; the second description requests repetition."
-  ) -AllowUi)
+  ))
 
   [void](Invoke-AssuanScenario -Name 'GETPIN repeat mismatch' -ExecutablePath $ExecutablePath -Steps @(
     New-Step "SETKEYINFO $repeatKey"
@@ -681,13 +704,13 @@ function Invoke-InteractivePinentryTests {
     New-Step 'SETREPEAT Repeat mismatch prompt'
     New-Step 'SETREPEATERROR Passphrases do not match'
     New-Step 'GETPIN' -TerminalPattern '^ERR 83886194\b' -Instruction "Enter '$ExpectedPin' in the first CredUI prompt and a different PIN in the second prompt. Both titles should be 'Pinentry for Windows'."
-  ) -AllowUi)
+  ))
 
   if ($IncludeCancelTests) {
     [void](Invoke-AssuanScenario -Name 'GETPIN cancellation returns cancelled error' -ExecutablePath $ExecutablePath -Steps @(
       New-Step 'SETDESC Cancellation prompt'
       New-Step 'GETPIN' -TerminalPattern '^ERR 83886179\b' -Instruction 'Cancel the CredUI prompt instead of entering a PIN.'
-    ) -AllowUi)
+    ))
   }
 
   [void](Invoke-AssuanScenario -Name 'CLEARPASSPHRASE removes cached passphrase' -ExecutablePath $ExecutablePath -Steps @(
@@ -697,10 +720,10 @@ function Invoke-InteractivePinentryTests {
     New-Step 'SETDESC Cache should be gone after CLEARPASSPHRASE'
     New-Step 'GETPIN' -RequiredPatterns @("(?m)^D $([Regex]::Escape($ExpectedPin) )$") -ForbiddenPatterns @('(?m)^S PASSWORD_FROM_CACHE$') -Instruction "No Windows Hello cache hit should occur. Enter '$ExpectedPin' manually."
     New-Step "CLEARPASSPHRASE $cacheKey"
-  ) -AllowUi)
+  ))
 }
 
-function Clear-TestVaultEntries {
+function Clear-TestVaultEntry {
   param([string] $ExecutablePath)
 
   Write-Step 'Removing disposable WebAuthn PRF cache'
@@ -731,7 +754,7 @@ function Clear-TestVaultEntries {
   }
 }
 
-function Invoke-OptionalDialogTests {
+function Invoke-OptionalDialogTest {
   param([string] $ExecutablePath)
 
   if (-not $IncludeDialogTests) {
@@ -743,13 +766,13 @@ function Invoke-OptionalDialogTests {
   [void](Invoke-AssuanScenario -Name 'MESSAGE shows command text' -ExecutablePath $ExecutablePath -Steps @(
     New-Step 'SETTITLE Message Dialog Test'
     New-Step 'MESSAGE Message dialog smoke test' -Instruction 'Click OK in the informational message dialog.'
-  ) -AllowUi)
+  ))
 
   [void](Invoke-AssuanScenario -Name 'CONFIRM --one-button shows message dialog' -ExecutablePath $ExecutablePath -Steps @(
     New-Step 'SETTITLE Confirm One Button Test'
     New-Step 'SETDESC Confirm one-button smoke test'
     New-Step 'CONFIRM --one-button' -Instruction 'Click OK in the confirmation message dialog.'
-  ) -AllowUi)
+  ))
 }
 
 function Invoke-LiveCacheHitTest {
@@ -762,7 +785,7 @@ function Invoke-LiveCacheHitTest {
   )
 
   Write-Step 'Live gpg-agent internal cache-hit test'
-  Write-Host '   gpg-agent should serve the passphrase from its internal cache — no PIN prompt expected.' -ForegroundColor Yellow
+  Write-Host '   gpg-agent should serve the passphrase from its internal cache - no PIN prompt expected.' -ForegroundColor Yellow
 
   try {
     [void](Invoke-CheckedCommand `
@@ -771,7 +794,7 @@ function Invoke-LiveCacheHitTest {
         -Description 'gpg detach-sign cache-hit (no PIN prompt expected)' `
         -Environment $EnvVars)
 
-    Write-Host '   SIGNATURE OK — confirm visually that no prompt appeared.' -ForegroundColor Green
+    Write-Host '   SIGNATURE OK - confirm visually that no prompt appeared.' -ForegroundColor Green
   }
   catch {
     Add-Failure "Live cache-hit test: $( $_.Exception.Message )"
@@ -873,7 +896,7 @@ function Invoke-CardStatusTest {
   }
 
   Initialize-ShortTemporaryRoot
-  $tools = New-ShortGpgToolPaths -GpgPath $gpgCommand.Source -GpgConfPath $gpgconfCommand.Source
+  $tools = New-ShortGpgToolPath -GpgPath $gpgCommand.Source -GpgConfPath $gpgconfCommand.Source
   $gpgHome = New-ShortTemporaryDirectory -Name "pfwc$Script:RunId"
   $Script:CreatedGpgHome = $gpgHome
   Set-Content -Path (Join-Path $gpgHome 'gpg-agent.conf') `
@@ -970,7 +993,7 @@ function Invoke-CardStatusTest {
   }
 }
 
-function Invoke-OptionalGpgKeyTests {
+function Invoke-OptionalGpgKeyTest {
   param([string] $ExecutablePath)
 
   if (-not $IncludeGpgKeyTests -and -not $GpgCacheHitOnly) {
@@ -986,7 +1009,7 @@ function Invoke-OptionalGpgKeyTests {
   }
 
   Initialize-ShortTemporaryRoot
-  $gpgTools = New-ShortGpgToolPaths -GpgPath $gpgCommand.Source -GpgConfPath $gpgconfCommand.Source
+  $gpgTools = New-ShortGpgToolPath -GpgPath $gpgCommand.Source -GpgConfPath $gpgconfCommand.Source
   $gpg = $gpgTools.Gpg
   $gpgconf = $gpgTools.GpgConf
 
@@ -1110,7 +1133,9 @@ function Invoke-OptionalGpgKeyTests {
   }
 }
 
-function New-ShortGpgToolPaths {
+function New-ShortGpgToolPath {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Test helper; the temporary junction is recorded and removed by Remove-OptionalGpgKey.')]
   param(
     [string] $GpgPath,
     [string] $GpgConfPath
@@ -1173,6 +1198,8 @@ function Initialize-ShortTemporaryRoot {
 }
 
 function New-ShortTemporaryDirectory {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Test helper; it creates a disposable directory under the temporary test root.')]
   param([string] $Name)
 
   $roots = @($Script:ShortTempRoot) |
@@ -1190,13 +1217,18 @@ function New-ShortTemporaryDirectory {
       return (Resolve-Path $path).Path
     }
     catch {
+      Write-Verbose "Could not create a short temporary directory under '$root': $( $_.Exception.Message )"
     }
   }
 
   throw 'Unable to create a short temporary directory for the GPG smoke test.'
 }
 
-function Remove-OptionalGpgKeys {
+function Remove-OptionalGpgKey {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Test cleanup; it removes only the disposable keys, GNUPGHOME, junction and subst drive this run created.')]
+  param()
+
   if (-not [string]::IsNullOrWhiteSpace($Script:CreatedGpgHome)) {
     Write-Step 'Cleaning temporary GPG keys and home'
 
@@ -1330,7 +1362,7 @@ try {
   }
 
   New-Item -ItemType Directory -Path $Script:TestDataDirectory -Force | Out-Null
-  Build-Pinentry
+  Invoke-PinentryBuild
   $pinentryExe = Get-PinentryExecutable
   Write-Step "Using $pinentryExe"
 
@@ -1338,24 +1370,24 @@ try {
     Invoke-CardStatusTest -ExecutablePath $pinentryExe -Sign:$CardSignOnly
   }
   elseif (-not $GpgCacheHitOnly) {
-    Invoke-ProtocolAndOptionTests -ExecutablePath $pinentryExe
+    Invoke-ProtocolAndOptionTest -ExecutablePath $pinentryExe
 
     if ($Interactive) {
-      Invoke-InteractivePinentryTests -ExecutablePath $pinentryExe
+      Invoke-InteractivePinentryTest -ExecutablePath $pinentryExe
     }
     else {
       Write-Step 'Skipping interactive GETPIN/CredUI/Windows Hello scenarios'
       Write-Host 'Run again with -Interactive to cover prompts, cache hits, Windows Hello, repeat success, and repeat mismatch.' -ForegroundColor Yellow
     }
 
-    Invoke-OptionalDialogTests -ExecutablePath $pinentryExe
+    Invoke-OptionalDialogTest -ExecutablePath $pinentryExe
   }
 
-  Invoke-OptionalGpgKeyTests -ExecutablePath $pinentryExe
+  Invoke-OptionalGpgKeyTest -ExecutablePath $pinentryExe
 }
 finally {
   try {
-    Clear-TestVaultEntries -ExecutablePath $( if (Test-Path variable:pinentryExe) {
+    Clear-TestVaultEntry -ExecutablePath $( if (Test-Path variable:pinentryExe) {
       $pinentryExe
     }
     else {
@@ -1363,7 +1395,7 @@ finally {
     } )
   }
   finally {
-    Remove-OptionalGpgKeys
+    Remove-OptionalGpgKey
   }
 }
 

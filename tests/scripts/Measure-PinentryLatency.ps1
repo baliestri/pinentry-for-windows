@@ -3,6 +3,8 @@ Measures GETPIN dispatch to the native Windows Security API call and the UI
 helper's resource use. Cancel each prompt; no passphrase is requested or recorded.
 #>
 
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+  Justification = 'Interactive measurement: prompts and the summary are read by the person at the console, not pipeline data.')]
 [CmdletBinding()]
 param(
   [int]$Samples = 10,
@@ -27,7 +29,7 @@ if (-not (Test-Path -LiteralPath $ExecutablePath -PathType Leaf)) {
   throw "Published Windows executable not found: $ExecutablePath"
 }
 
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
+$repo = (Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..' -AdditionalChildPath '..')).Path
 $artifacts = Join-Path $repo 'artifacts'
 if (-not (Test-Path -LiteralPath $artifacts -PathType Container)) {
   throw 'Repository artifacts directory is missing.'
@@ -51,7 +53,7 @@ try {
     $start.Environment['PFW_LATENCY_LOG'] = $logPath
     $start.Environment['PFW_HELPER_METRICS_LOG'] = $helperPath
 
-    Write-Host "Prompt $index/$Samples — press Cancel in Windows Security." -ForegroundColor Yellow
+    Write-Host "Prompt $index/$Samples - press Cancel in Windows Security." -ForegroundColor Yellow
     $process = [System.Diagnostics.Process]::Start($start)
     try {
       $greeting = $process.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(10)).GetAwaiter().GetResult()

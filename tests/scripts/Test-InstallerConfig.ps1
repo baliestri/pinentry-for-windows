@@ -3,13 +3,16 @@ Exercises install and uninstall against a disposable GnuPG home and fake gpgconf
 Broker cleanup and autostart changes are mocked; no primary GnuPG configuration,
 agent, or user registry entry is changed.
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+  Justification = 'The PASS line is a status message for the person running the test, not pipeline data.')]
+param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
+$repo = (Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..' -AdditionalChildPath '..')).Path
 $installer = Join-Path $repo 'tools/setup.ps1'
-$root = Join-Path $repo 'artifacts' ('installer-test-' + [Guid]::NewGuid().ToString('N'))
+$root = Join-Path -Path $repo -ChildPath 'artifacts' -AdditionalChildPath ('installer-test-' + [Guid]::NewGuid().ToString('N'))
 $fakeBin = Join-Path $root 'fake-bin'
 $installed = Join-Path $root 'installed'
 $other = Join-Path $root 'other'
@@ -124,7 +127,7 @@ try {
       )
     }
   }
-  function Download-Asset {
+  function Save-ReleaseAsset {
     param($Asset, [string]$DestinationPath)
     if ($Asset.name -eq $assetName) {
       [System.IO.File]::WriteAllBytes($DestinationPath, $payload)
@@ -136,7 +139,7 @@ try {
   function Confirm-ReplacePinentryProgram {
     return $false
   }
-  $NoRestartAgent = $true
+  $script:NoRestartAgent = $true
   [System.IO.File]::WriteAllText($config, $original)
   Install-LatestRelease -GpgConfPath (Join-Path $fakeBin 'gpgconf.cmd') `
     -HomeDirectory $gpgHome -InstallDirectory $installed -IsUpdate $false
@@ -215,10 +218,16 @@ try {
     return $ownedRunValue
   }
   function Invoke-PinentryCommand {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'FilePath',
+      Justification = 'Stub keeps the installer signature, which passes -FilePath; only the arguments are recorded.')]
     param([string]$FilePath, [string[]]$Arguments)
     [void]$script:commands.Add(($Arguments -join ' '))
   }
   function Remove-OwnedBrokerAutostart {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'ExpectedValue',
+      Justification = 'Stub keeps the installer signature, which passes -ExpectedValue; only the call is recorded.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+      Justification = 'Test stub; it only sets a script flag and changes no system state.')]
     param([string]$ExpectedValue)
     $script:autostartRemoved = $true
   }
@@ -255,6 +264,8 @@ try {
   }
 
   function Invoke-PinentryCommand {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'FilePath',
+      Justification = 'Stub keeps the installer signature, which passes -FilePath; only the arguments decide the failure.')]
     param([string]$FilePath, [string[]]$Arguments)
     if ($Arguments.Count -ge 2 -and $Arguments[0] -eq 'broker' -and $Arguments[1] -eq 'reset') {
       throw 'Simulated broker cleanup failure.'
@@ -280,6 +291,8 @@ try {
   }
   $script:commands.Clear()
   function Invoke-PinentryCommand {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'FilePath',
+      Justification = 'Stub keeps the installer signature, which passes -FilePath; only the arguments are recorded.')]
     param([string]$FilePath, [string[]]$Arguments)
     [void]$script:commands.Add(($Arguments -join ' '))
   }

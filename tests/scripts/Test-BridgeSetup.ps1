@@ -7,6 +7,10 @@ Release or Debug build under src/PinentryForWindows.Windows/bin; pass
 -PfwExecutable to use another one. No autostart or registry entry is written.
 #>
 
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '',
+  Justification = 'Reproduces the documented "irm ... | iex" bootstrap of tools/setup-bridge.ps1 with the repository copy.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+  Justification = 'The PASS lines are status messages for the person running the test, not pipeline data.')]
 param(
   [string]$PfwExecutable
 )
@@ -14,8 +18,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
-$root = Join-Path $repo 'artifacts' ('bridge-setup-test-' + [Guid]::NewGuid().ToString('N'))
+$repo = (Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..' -AdditionalChildPath '..')).Path
+$root = Join-Path -Path $repo -ChildPath 'artifacts' -AdditionalChildPath ('bridge-setup-test-' + [Guid]::NewGuid().ToString('N'))
 $tools = Join-Path $root 'fake-bin'
 $bindir = Join-Path $root 'gnupg-bin'
 $broker = Join-Path $root 'broker'
@@ -95,7 +99,10 @@ try {
 
   if ([string]::IsNullOrWhiteSpace($PfwExecutable)) {
     $PfwExecutable = @('Release', 'Debug') |
-      ForEach-Object { Join-Path $repo 'src/PinentryForWindows.Windows/bin' $_ 'net10.0-windows10.0.26100.0/pfw.exe' } |
+      ForEach-Object {
+        Join-Path -Path $repo -ChildPath 'src/PinentryForWindows.Windows/bin' `
+          -AdditionalChildPath $_, 'net10.0-windows10.0.26100.0/pfw.exe'
+      } |
       Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
       Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending |
       Select-Object -First 1

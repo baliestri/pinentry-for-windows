@@ -1,3 +1,5 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+  Justification = 'Interactive setup: the follow-up instructions are for the user and must stay out of the pipeline output.')]
 param(
   [string]$ExecutablePath,
   [string]$BrokerDirectory = (Join-Path $env:LOCALAPPDATA 'PinentryForWindows\broker'),
