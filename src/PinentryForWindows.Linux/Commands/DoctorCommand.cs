@@ -13,7 +13,7 @@ namespace PinentryForWindows.Linux.Commands;
 [SupportedOSPlatform("linux")]
 internal sealed class DoctorCommand(ProductInfo product) : ICliCommand {
   public string Name => "doctor";
-  public string Summary => "Check identity, permissions, GnuPG, and agent relay";
+  public string Summary => "Check identity, permissions, and GnuPG";
   public CommandGroup Group => CommandGroup.Core;
 
   public void WriteHelp(IAnsiConsole console) {

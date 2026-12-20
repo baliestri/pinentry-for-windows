@@ -9,8 +9,5 @@ internal enum VerboseEvent {
   VsockConnecting,
   VsockConnected,
   TlsAuthenticated,
-  RelayFinished,
-  AgentSocketListening,
-  AgentClientAccepted,
-  AgentSessionFinished
+  RelayFinished
 }

@@ -13,16 +13,16 @@ namespace PinentryForWindows.Linux.Security;
 
 [SupportedOSPlatform("linux")]
 internal static class RelayTls {
-  public readonly static SslApplicationProtocol GpgAgentExtraProtocol = new(KnownProtocols.GPG_AGENT_EXTRA);
-  public readonly static SslApplicationProtocol SshAgentProtocol = new(KnownProtocols.SSH_AGENT);
+  /// <summary>
+  ///   The only protocol this pfw offers. A broker from before ALPN negotiates none and still serves pinentry.
+  /// </summary>
+  public readonly static SslApplicationProtocol PinentryProtocol = new(KnownProtocols.PINENTRY);
 
   public static async Task<SslStream> AuthenticateAsync(Stream transport, RelayIdentity identity,
-    X509Certificate2 clientCertificate, CancellationToken ct, SslApplicationProtocol? applicationProtocol = null) {
-    var certificateReceived = false;
+    X509Certificate2 clientCertificate, CancellationToken ct) {
     var pinRejected = false;
     var stream = new SslStream(transport, false, (_, certificate, _, _) =>
     {
-      certificateReceived = true;
       if (certificate is null) {
         return false;
       }
@@ -32,23 +32,14 @@ internal static class RelayTls {
       return trusted;
     });
     try {
-      var options = new SslClientAuthenticationOptions {
+      await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {
         TargetHost = "pfw-broker",
         ClientCertificates = [clientCertificate],
         EnabledSslProtocols = SslProtocols.Tls13,
         AllowRenegotiation = false,
-        CertificateRevocationCheckMode = X509RevocationMode.NoCheck
-      };
-      if (applicationProtocol is not null) {
-        options.ApplicationProtocols = [applicationProtocol.Value];
-      }
-
-      await stream.AuthenticateAsClientAsync(options, ct).ConfigureAwait(false);
-      if (applicationProtocol is not null &&
-          stream.NegotiatedApplicationProtocol != applicationProtocol.Value) {
-        throw new CodedException(RefusedProtocolCode(applicationProtocol.Value));
-      }
-
+        CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+        ApplicationProtocols = [PinentryProtocol]
+      }, ct).ConfigureAwait(false);
       return stream;
     }
     catch (Exception error) {
@@ -57,15 +48,7 @@ internal static class RelayTls {
         throw;
       }
 
-      // The broker refuses a protocol it does not serve before presenting its certificate. .NET does not expose that
-      // alert reliably, so a requested protocol and no certificate identify it.
-      var code = applicationProtocol is not null && !certificateReceived
-        ? RefusedProtocolCode(applicationProtocol.Value)
-        : ErrorCode.TlsHandshakeFailed;
-      throw new CodedException(pinRejected ? ErrorCode.BrokerMismatch : code, null, error);
+      throw new CodedException(pinRejected ? ErrorCode.BrokerMismatch : ErrorCode.TlsHandshakeFailed, null, error);
     }
   }
-
-  private static ErrorCode RefusedProtocolCode(SslApplicationProtocol protocol)
-    => protocol == SshAgentProtocol ? ErrorCode.SshForwardingDisabled : ErrorCode.AgentForwardingDisabled;
 }

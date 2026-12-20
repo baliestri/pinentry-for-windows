@@ -7,7 +7,7 @@ using PinentryForWindows.Contracts.Errors;
 
 namespace PinentryForWindows.Linux.Relay;
 
-/// <summary>Finds the path other programs must use to start this relay.</summary>
+/// <summary>Finds the path other programs, such as gpg-agent, must use to start this pfw.</summary>
 [SupportedOSPlatform("linux")]
 internal static partial class RelayExecutable {
   private const string LAUNCHER_VARIABLE = "PFW_RELAY_LAUNCHER";
@@ -20,7 +20,7 @@ internal static partial class RelayExecutable {
 
   /// <summary>
   ///   The Nix package starts through a wrapper that locates the .NET runtime, so the process path alone does not run
-  ///   from systemd or gpg-agent. A profile link in PATH is preferred because the store path changes on every upgrade.
+  ///   from gpg-agent. A profile link in PATH is preferred because the store path changes on every upgrade.
   /// </summary>
   internal static string? Resolve(string? launcher, string? searchPath, string? processPath) {
     if (string.IsNullOrWhiteSpace(launcher) ||

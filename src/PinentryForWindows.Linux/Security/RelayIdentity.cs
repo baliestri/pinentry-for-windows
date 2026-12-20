@@ -14,7 +14,7 @@ internal sealed class RelayIdentity(string directory) {
   public string PrivateKeyPath => Path.Combine(directory, "client.pfx");
   public string PublicCertificatePath => Path.Combine(directory, "client.cer");
   private string BrokerPath => Path.Combine(directory, "broker.cer");
-  public bool IsBrokerPinned => File.Exists(BrokerPath);
+  private bool IsBrokerPinned => File.Exists(BrokerPath);
 
   public void Create() {
     if (!OperatingSystem.IsLinux()) {

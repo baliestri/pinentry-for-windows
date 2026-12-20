@@ -14,6 +14,5 @@ internal static class AppCommands {
     => new CommandRegistry(product, output, error)
       .Add(new DoctorCommand(product))
       .Add(new ConfigureCommand())
-      .Add(new IdentityCommand())
-      .Add(new AgentCommand());
+      .Add(new IdentityCommand());
 }

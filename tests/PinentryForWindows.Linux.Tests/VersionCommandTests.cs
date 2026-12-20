@@ -2,7 +2,6 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Diagnostics;
-using System.Net.Sockets;
 using PinentryForWindows.Cli.Commands;
 using PinentryForWindows.Linux.Commands;
 
@@ -64,8 +63,9 @@ public sealed class VersionCommandTests {
       .RunAsync(["--help"], TestContext.Current.CancellationToken));
     var help = output.ToString();
     var listed = help.Split('\n').Select(static line => line.Trim().Split(' ')[0]).ToList();
-    Assert.All(["doctor", "configure", "identity", "agent"],
+    Assert.All(["doctor", "configure", "identity"],
       name => Assert.Contains(name, listed, StringComparer.Ordinal));
+    Assert.DoesNotContain("agent", listed, StringComparer.Ordinal);
     Assert.InRange(listed.IndexOf("configure"), 0, listed.IndexOf("identity"));
 
     var error = new StringWriter();
@@ -77,35 +77,15 @@ public sealed class VersionCommandTests {
   }
 
   [Fact]
-  public async Task Agent_start_releases_captured_output_while_the_relay_keeps_running() {
+  public async Task Agent_command_of_pfw_relay_2_is_an_unknown_command() {
     if (!OperatingSystem.IsLinux()) {
       return;
     }
 
-    var directory = Directory.CreateTempSubdirectory("pfw-agent-start-").FullName;
-    var identity = Path.Combine(directory, "identity");
-    var socket = Path.Combine(directory, "run", "S");
-    try {
-      Assert.Equal(0, (await RunRelayAsync("identity", "init", identity)).ExitCode);
-      var started = await RunRelayAsync("agent", "start", socket, "--dir", identity); // Reads both pipes to the end.
-      try {
-        Assert.Equal(0, started.ExitCode);
-        Assert.Contains("Agent relay started", started.StdOut, StringComparison.Ordinal);
-
-        // The relay still works after losing its output: it reports the missing pin and keeps serving.
-        for (var i = 0; i < 2; i++) {
-          using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-          await client.ConnectAsync(new UnixDomainSocketEndPoint(socket), TestContext.Current.CancellationToken);
-          await client.SendAsync("BYE\n"u8.ToArray(), TestContext.Current.CancellationToken);
-          _ = await Record.ExceptionAsync(() =>
-            client.ReceiveAsync(new byte[8], TestContext.Current.CancellationToken).AsTask());
-        }
-
-        Assert.Equal(0, (await RunRelayAsync("agent", "status", "--dir", identity)).ExitCode);
-      }
-      finally { await RunRelayAsync("agent", "stop", "--dir", identity); }
-    }
-    finally { Directory.Delete(directory, true); }
+    var (exitCode, stdout, stderr) = await RunRelayAsync("agent", "start");
+    Assert.Equal(2, exitCode);
+    Assert.Empty(stdout);
+    Assert.Contains("error PFW101: ", stderr, StringComparison.Ordinal);
   }
 
   private static async Task<(int ExitCode, string StdOut, string StdErr)> RunRelayAsync(params string[] args) {
@@ -120,7 +100,7 @@ public sealed class VersionCommandTests {
       RedirectStandardError = true,
       Environment = {
         ["GITHUB_ACTIONS"] = "true",
-        // A relay started here must never read, or link, the GnuPG home of whoever runs the tests.
+        // A pfw started here must never read the GnuPG home of whoever runs the tests.
         ["GNUPGHOME"] = Path.Combine(Path.GetTempPath(), "pfw-no-gnupg")
       }
     };

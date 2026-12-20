@@ -12,7 +12,7 @@ namespace PinentryForWindows.Linux.Commands;
 [SupportedOSPlatform("linux")]
 internal sealed class ConfigureCommand : ICliCommand {
   public string Name => "configure";
-  public string Summary => "Guided setup or teardown for WSL2 pinentry and agent relay";
+  public string Summary => "Guided setup or teardown for WSL2 pinentry";
   public CommandGroup Group => CommandGroup.Core;
 
   public void WriteHelp(IAnsiConsole console) {
@@ -23,10 +23,6 @@ internal sealed class ConfigureCommand : ICliCommand {
       ($"[{COMMAND}]--broker-cert[/] [{ARGUMENT}]<PATH>[/]",
         "Pin Windows broker.cer (--replace-broker to replace)"),
       ($"[{COMMAND}]--activate-pinentry[/]", "Configure WSL gpg-agent.conf pinentry-program"),
-      ($"[{COMMAND}]--start-agent[/]", "Start the background S.gpg-agent.extra relay"),
-      ($"[{COMMAND}]--agent-socket[/] [{ARGUMENT}]<PATH>[/]", "Override the agent Unix socket path"),
-      ($"[{COMMAND}]--install-service[/]", "Install systemd --user pfw-agent-relay.service"),
-      ($"[{COMMAND}]--ssh[/]", "Also expose the Windows SSH agent (with --start-agent or --install-service)"),
       ($"[{COMMAND}]--undo[/]", "Undo WSL configuration (add --revoked-on-windows to delete identity)"),
       ($"[{COMMAND}]-y, --yes[/]", "Confirm prompts automatically")
     ]);

@@ -9,6 +9,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Contracts.Protocols;
 using PinentryForWindows.Linux.Security;
 using PinentryForWindows.Tests.Shared;
 
@@ -18,30 +19,52 @@ public sealed class RelayTlsTests {
   [Fact]
   public async Task Broker_with_another_certificate_is_reported_as_a_mismatch() {
     if (OperatingSystem.IsLinux()) {
-      await VerifyAsync(false, RelayTls.GpgAgentExtraProtocol, ErrorCode.BrokerMismatch);
+      await RunAsync(false, [RelayTls.PinentryProtocol], async connect =>
+      {
+        await ErrorAssert.ThrowsAsync(ErrorCode.BrokerMismatch, connect).ConfigureAwait(false);
+      });
     }
   }
 
   [Fact]
-  public async Task Pinned_broker_without_the_agent_protocol_is_reported_as_forwarding_disabled() {
+  public async Task Pinned_broker_negotiates_pinentry() {
     if (OperatingSystem.IsLinux()) {
-      await VerifyAsync(true, new SslApplicationProtocol("pfw-pinentry/1"), ErrorCode.AgentForwardingDisabled);
+      await RunAsync(true, [RelayTls.PinentryProtocol], async connect =>
+      {
+        var stream = await connect().ConfigureAwait(false);
+        await using var scope = stream.ConfigureAwait(false);
+        Assert.Equal(new SslApplicationProtocol(KnownProtocols.PINENTRY), stream.NegotiatedApplicationProtocol);
+      });
     }
   }
 
   [Fact]
-  public async Task Pinned_broker_without_the_ssh_protocol_is_reported_as_ssh_forwarding_disabled() {
+  public async Task Pinned_broker_from_before_alpn_still_serves_pinentry() {
     if (OperatingSystem.IsLinux()) {
-      await VerifyAsync(true, RelayTls.GpgAgentExtraProtocol, ErrorCode.SshForwardingDisabled,
-        RelayTls.SshAgentProtocol);
+      await RunAsync(true, null, async connect =>
+      {
+        var stream = await connect().ConfigureAwait(false);
+        await using var scope = stream.ConfigureAwait(false);
+        Assert.True(stream.NegotiatedApplicationProtocol.Protocol.IsEmpty);
+      });
+    }
+  }
+
+  [Fact]
+  public async Task Broker_serving_only_another_protocol_fails_the_handshake() {
+    if (OperatingSystem.IsLinux()) {
+      await RunAsync(true, [new SslApplicationProtocol(KnownProtocols.SSH_AGENT)], async connect =>
+      {
+        await ErrorAssert.ThrowsAsync(ErrorCode.TlsHandshakeFailed, connect).ConfigureAwait(false);
+      });
     }
   }
 
   [SupportedOSPlatform("linux")]
-  private static async Task VerifyAsync(bool pinPresented, SslApplicationProtocol offered, ErrorCode expected,
-    SslApplicationProtocol? requested = null) {
+  private static async Task RunAsync(bool pinPresented, List<SslApplicationProtocol>? offered,
+    Func<Func<Task<SslStream>>, Task> verify) {
     var ct = TestContext.Current.CancellationToken;
-    var directory = Directory.CreateTempSubdirectory("pfw-relay-tls-").FullName;
+    var directory = Directory.CreateTempSubdirectory("pfw-tls-").FullName;
     try {
       var identity = new RelayIdentity(Path.Combine(directory, "identity"));
       identity.Create();
@@ -58,15 +81,14 @@ public sealed class RelayTlsTests {
       using var tcp = new TcpClient();
       await tcp.ConnectAsync((IPEndPoint)listener.LocalEndpoint, ct).ConfigureAwait(false);
       using var client = identity.LoadClientCertificate();
-      await ErrorAssert.ThrowsAsync(expected, () => RelayTls.AuthenticateAsync(tcp.GetStream(), identity, client, ct,
-        requested ?? RelayTls.GpgAgentExtraProtocol)).ConfigureAwait(false);
+      await verify(() => RelayTls.AuthenticateAsync(tcp.GetStream(), identity, client, ct)).ConfigureAwait(false);
       _ = await Record.ExceptionAsync(() => server).ConfigureAwait(false);
     }
     finally { Directory.Delete(directory, true); }
   }
 
   private static async Task RunBrokerAsync(TcpListener listener, X509Certificate2 certificate,
-    SslApplicationProtocol offered, CancellationToken ct) {
+    List<SslApplicationProtocol>? offered, CancellationToken ct) {
     using var accepted = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
     var stream = new SslStream(accepted.GetStream(), false, static (_, _, _, _) => true);
     await using var scope = stream.ConfigureAwait(false);
@@ -75,7 +97,7 @@ public sealed class RelayTlsTests {
       ClientCertificateRequired = true,
       EnabledSslProtocols = SslProtocols.Tls13,
       CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
-      ApplicationProtocols = [offered]
+      ApplicationProtocols = offered
     }, ct).ConfigureAwait(false);
   }
 

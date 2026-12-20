@@ -75,10 +75,8 @@ internal static class RelayDiagnostics {
     AddIdentityChecks(checks, fullDir);
     reportStatus?.Invoke("Checking WSL GnuPG configuration...");
     await AddGnuPgCheckAsync(checks, fullDir, ct).ConfigureAwait(false);
-    reportStatus?.Invoke("Checking agent relay daemon...");
-    AddAgentRelayChecks(checks, fullDir);
-    reportStatus?.Invoke("Checking the path from gpg to the relay...");
-    await AddForwardingCheckAsync(checks, fullDir, ct).ConfigureAwait(false);
+    reportStatus?.Invoke("Checking for pfw-relay 2.x leftovers...");
+    AddLegacyUnitCheck(checks, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
     return checks;
   }
 
@@ -177,11 +175,22 @@ internal static class RelayDiagnostics {
     var configPath = Path.Combine(homeDir, "gpg-agent.conf");
     var executable = RelayExecutable.TryGetPath() ?? string.Empty;
     string? configured = null;
+    var legacy = false;
     if (File.Exists(configPath)) {
-      var lines = await File.ReadAllLinesAsync(configPath, ct).ConfigureAwait(false);
-      var line = lines.FirstOrDefault(static text =>
+      var content = await File.ReadAllTextAsync(configPath, ct).ConfigureAwait(false);
+      legacy = PointsToLegacyRelay(content);
+      var line = content.Split('\n').FirstOrDefault(static text =>
         text.TrimStart().StartsWith("pinentry-program ", StringComparison.OrdinalIgnoreCase));
       configured = line?.Trim().Split(' ', 2)[1].Trim();
+    }
+
+    if (legacy) {
+      var canReplace = !string.IsNullOrWhiteSpace(executable);
+      checks.Add(new DoctorCheck("WSL GNUPG", "gpg-agent.conf", DoctorSeverity.Warn,
+        "gpg-agent still starts pfw-relay; run 'pfw configure --activate-pinentry'",
+        canReplace ? "Point gpg-agent.conf at this pfw instead of pfw-relay" : null,
+        canReplace ? token => ConfigureLinuxPinentryAsync(homeDir, executable, token) : null));
+      return;
     }
 
     if (configured is not null &&
@@ -199,107 +208,54 @@ internal static class RelayDiagnostics {
       canFix ? token => ConfigureLinuxPinentryAsync(homeDir, executable, token) : null));
   }
 
-  private static void AddAgentRelayChecks(List<DoctorCheck> checks, string relayDir) {
-    if (AgentServiceManager.TryGetRunning(relayDir, out var running)) {
-      checks.Add(new DoctorCheck("AGENT RELAY", "daemon", DoctorSeverity.Ok,
-        $"running ({running.Describe()})"));
-    }
-    else if (AgentServiceManager.HasStalePidFile(relayDir)) {
-      checks.Add(new DoctorCheck("AGENT RELAY", "daemon", DoctorSeverity.Warn,
-        "stale agent-relay.pid found",
-        "Remove stale agent-relay.pid",
-        _ =>
-        {
-          AgentServiceManager.DeletePidFile(relayDir);
-          return Task.CompletedTask;
-        }));
-    }
-    else {
-      checks.Add(new DoctorCheck("AGENT RELAY", "daemon", DoctorSeverity.Info,
-        "stopped (optional; start with: pfw agent start)"));
-    }
-
-    var unit = AgentServiceManager.TryReadSystemdUnit();
-    checks.Add(ServiceCheck(unit, RelayExecutable.TryGetPath()));
-
-    var sshSocket = running.SshSocketPath ??
-                    AgentServiceManager.SshSocketPathFor(AgentServiceManager.DefaultSocketPath());
-    checks.Add(SshCheck(sshSocket, File.Exists(sshSocket), Environment.GetEnvironmentVariable("SSH_AUTH_SOCK")));
-  }
-
-  private static async Task AddForwardingCheckAsync(List<DoctorCheck> checks, string relayDir, CancellationToken ct) {
-    var homeDir = await TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
-    var agentSocket = await GnuPgForwarding.TryResolveDirectoryAsync("agent-socket", ct).ConfigureAwait(false);
-    if (homeDir is null ||
-        agentSocket is null) {
+  /// <summary>
+  ///   pfw-relay 2.x installed this unit for <c>pfw-relay agent</c>. The forwarding it ran moved to the tunnel module,
+  ///   so the unit only starts a program that is gone; its removal is left to the user.
+  /// </summary>
+  private static void AddLegacyUnitCheck(List<DoctorCheck> checks, string home) {
+    if (string.IsNullOrEmpty(home) ||
+        !File.Exists(LegacyUnitPath(home))) {
       return;
     }
 
-    var relaySocket = AgentServiceManager.TryGetRunning(relayDir, out var running) ? running.SocketPath : null;
-    checks.Add(ForwardingCheck(homeDir, agentSocket, relaySocket));
+    checks.Add(new DoctorCheck("MIGRATION", "pfw-agent-relay.service", DoctorSeverity.Warn,
+      "a gpg-agent and SSH relay unit from pfw-relay 2.x is still installed; install the tunnel module with " +
+      "'pfw module install tunnel', or remove it with 'systemctl --user disable --now pfw-agent-relay.service'"));
   }
 
-  internal static DoctorCheck ForwardingCheck(string homeDir, string agentSocket, string? relaySocket) {
-    const string SECTION = "WSL GNUPG";
-    const string NAME = "gpg to relay";
-    if (GnuPgForwarding.HasMisplacedNoAutostart(homeDir)) {
-      return new DoctorCheck(SECTION, NAME, DoctorSeverity.Fail,
-        "gpg-agent.conf has no-autostart, so gpg-agent cannot start; it belongs in gpg.conf",
-        "Move no-autostart from gpg-agent.conf to gpg.conf",
-        token => GnuPgForwarding.MoveNoAutostartAsync(homeDir, token));
-    }
+  internal static string LegacyUnitPath(string home)
+    => Path.Combine(home, ".config", "systemd", "user", "pfw-agent-relay.service");
 
-    if (!GnuPgForwarding.IsForwardingMode(homeDir)) {
-      return new DoctorCheck(SECTION, NAME, DoctorSeverity.Info,
-        "gpg uses its own agent (to use the Windows keys, add no-autostart to gpg.conf)");
-    }
+  internal static bool PointsToLegacyRelay(string gpgAgentConf)
+    => gpgAgentConf.Split('\n').Select(static line => line.Trim())
+      .Where(static line => line.StartsWith("pinentry-program", StringComparison.Ordinal))
+      .Any(static line => line.EndsWith("/pfw-relay", StringComparison.Ordinal));
 
-    if (relaySocket is null) {
-      return new DoctorCheck(SECTION, NAME, DoctorSeverity.Warn,
-        "gpg.conf has no-autostart, but the relay is not running; run: pfw agent start");
-    }
-
-    return GnuPgForwarding.Inspect(agentSocket, relaySocket) switch {
-      GnuPgForwarding.LinkState.Linked => new DoctorCheck(SECTION, NAME, DoctorSeverity.Ok,
-        $"{agentSocket} reaches the relay"),
-      GnuPgForwarding.LinkState.Occupied => new DoctorCheck(SECTION, NAME, DoctorSeverity.Warn,
-        "another agent serves the gpg socket; stop that agent or relay, then run this again"),
-      var _ => new DoctorCheck(SECTION, NAME, DoctorSeverity.Warn, $"{agentSocket} does not lead to the relay",
-        "Link the gpg-agent socket to the relay",
-        _ =>
-        {
-          GnuPgForwarding.TryLink(agentSocket, relaySocket);
-          return Task.CompletedTask;
-        })
+  /// <summary>Asks <c>gpgconf --list-dirs homedir</c> for the GnuPG home in use.</summary>
+  internal static async Task<string?> TryResolveGpgHomeAsync(CancellationToken ct) {
+    var start = new ProcessStartInfo("gpgconf") {
+      UseShellExecute = false,
+      RedirectStandardOutput = true,
+      RedirectStandardError = true
     };
-  }
+    start.ArgumentList.Add("--list-dirs");
+    start.ArgumentList.Add("homedir");
+    try {
+      using var process = Process.Start(start);
+      if (process is null) {
+        return null;
+      }
 
-  internal static DoctorCheck ServiceCheck(string? unit, string? executable) {
-    if (unit is null) {
-      return new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Info, "not installed (optional)");
+      using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+      deadline.CancelAfter(TimeSpan.FromSeconds(5));
+      var stdout = await process.StandardOutput.ReadToEndAsync(deadline.Token).ConfigureAwait(false);
+      await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+      return process.ExitCode == 0 && !string.IsNullOrWhiteSpace(stdout) ? stdout.Trim() : null;
     }
-
-    return executable is null || AgentServiceManager.UnitStarts(unit, executable)
-      ? new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Ok, "pfw-agent-relay.service installed")
-      : new DoctorCheck("AGENT RELAY", "systemd --user", DoctorSeverity.Warn,
-        "pfw-agent-relay.service starts another pfw; run pfw agent service install again, " +
-        "with --ssh if you use it");
-  }
-
-  internal static DoctorCheck SshCheck(string socketPath, bool socketExists, string? sshAuthSock) {
-    if (!socketExists) {
-      return new DoctorCheck("AGENT RELAY", "ssh-agent", DoctorSeverity.Info,
-        "not served (optional; start with: pfw agent start --ssh)");
+    catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested) {
+      return null;
     }
-
-    return string.Equals(sshAuthSock, socketPath, StringComparison.Ordinal)
-      ? new DoctorCheck("AGENT RELAY", "ssh-agent", DoctorSeverity.Ok, $"SSH_AUTH_SOCK points to {socketPath}")
-      : new DoctorCheck("AGENT RELAY", "ssh-agent", DoctorSeverity.Warn,
-        $"served, but SSH_AUTH_SOCK does not point to it; run: export SSH_AUTH_SOCK=\"{socketPath}\"");
   }
-
-  internal static Task<string?> TryResolveGpgHomeAsync(CancellationToken ct)
-    => GnuPgForwarding.TryResolveDirectoryAsync("homedir", ct);
 
   internal static async Task ConfigureLinuxPinentryAsync(string homeDir, string executablePath, CancellationToken ct) {
     Directory.CreateDirectory(homeDir);
@@ -467,14 +423,14 @@ internal static class RelayDiagnostics {
     }
   }
 
-  internal enum DoctorSeverity {
+  private enum DoctorSeverity {
     Ok,
     Info,
     Warn,
     Fail
   }
 
-  internal sealed record DoctorCheck(
+  private sealed record DoctorCheck(
     string Section,
     string Name,
     DoctorSeverity Severity,

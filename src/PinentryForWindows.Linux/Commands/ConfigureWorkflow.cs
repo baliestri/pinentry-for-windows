@@ -62,17 +62,6 @@ internal static class ConfigureWorkflow {
       AnsiConsole.MarkupLine("[green]Configured WSL gpg-agent.conf.[/]");
     }
 
-    if (options.InstallService) {
-      var socketPath = options.AgentSocketPath ?? AgentServiceManager.DefaultSocketPath();
-      _ = await AgentServiceManager.InstallSystemdServiceAsync(options.RelayDirectory, socketPath, options.Ssh, ct)
-        .ConfigureAwait(false);
-    }
-    else if (options.StartAgent) {
-      var socketPath = options.AgentSocketPath ?? AgentServiceManager.DefaultSocketPath();
-      return await AgentServiceManager.StartAsync(identity, options.RelayDirectory, socketPath, options.Ssh, ct)
-        .ConfigureAwait(false);
-    }
-
     return 0;
   }
 
@@ -86,9 +75,11 @@ internal static class ConfigureWorkflow {
       var configPath = Path.Combine(homeDir, "gpg-agent.conf");
       if (File.Exists(configPath)) {
         var lines = await File.ReadAllLinesAsync(configPath, ct).ConfigureAwait(false);
+        // A line left by pfw-relay 2.x is pfw's too, and would keep starting a relay that is gone.
         var updated = lines.Where(line =>
           !line.TrimStart().StartsWith("pinentry-program ", StringComparison.OrdinalIgnoreCase) ||
-          !executables.Any(executable => line.Contains(executable, StringComparison.Ordinal))).ToArray();
+          !executables.Any(executable => line.Contains(executable, StringComparison.Ordinal)) &&
+          !RelayDiagnostics.PointsToLegacyRelay(line)).ToArray();
         if (updated.Length != lines.Length) {
           var timestamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
           File.Copy(configPath, $"{configPath}.pfw-backup.{timestamp}", true);
@@ -98,11 +89,6 @@ internal static class ConfigureWorkflow {
           AnsiConsole.MarkupLine("[green]Removed pfw from WSL gpg-agent.conf.[/]");
         }
       }
-    }
-
-    _ = await AgentServiceManager.StopAsync(options.RelayDirectory, ct).ConfigureAwait(false);
-    if (AgentServiceManager.SystemdUnitExists()) {
-      _ = await AgentServiceManager.UninstallSystemdServiceAsync(ct).ConfigureAwait(false);
     }
 
     if (options.RevokedOnWindows) {
@@ -124,9 +110,6 @@ internal static class ConfigureWorkflow {
         case "--undo": options = options with { Undo = true }; break;
         case "--activate-pinentry": options = options with { ActivatePinentry = true }; break;
         case "--replace-broker": options = options with { ReplaceBroker = true }; break;
-        case "--install-service": options = options with { InstallService = true }; break;
-        case "--start-agent": options = options with { StartAgent = true }; break;
-        case "--ssh": options = options with { Ssh = true }; break;
         case "--revoked-on-windows": options = options with { RevokedOnWindows = true }; break;
         case "--yes":
         case "-y": options = options with { AssumeYes = true }; break;
@@ -144,18 +127,11 @@ internal static class ConfigureWorkflow {
 
           options = options with { BrokerCertificatePath = args[++i] };
           break;
-        case "--agent-socket":
-          if (i + 1 >= args.Length) {
-            return false;
-          }
-
-          options = options with { AgentSocketPath = args[++i], StartAgent = true };
-          break;
         default:
           return false;
       }
 
-    return !options.Ssh || options.StartAgent || options.InstallService;
+    return true;
   }
 
   private sealed record ConfigureOptions(
@@ -163,12 +139,8 @@ internal static class ConfigureWorkflow {
     bool Undo = false,
     bool ActivatePinentry = false,
     bool ReplaceBroker = false,
-    bool InstallService = false,
-    bool StartAgent = false,
-    bool Ssh = false,
     bool RevokedOnWindows = false,
     bool AssumeYes = false,
-    string? BrokerCertificatePath = null,
-    string? AgentSocketPath = null
+    string? BrokerCertificatePath = null
   );
 }
