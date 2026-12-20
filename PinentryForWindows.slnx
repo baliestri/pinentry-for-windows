@@ -26,6 +26,8 @@
     <File Path="tests/scripts/Test-InstallerWsl.sh" />
     <File Path="tests/scripts/Test-PinentryForWindows.ps1" />
     <File Path="tests/scripts/Test-ReleaseVersion.sh" />
+    <File Path="tests/Shared/FakeModule.targets" />
+    <Project Path="tests/PinentryForWindows.FakeModule/PinentryForWindows.FakeModule.csproj" />
     <Project Path="tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj" />
     <Project Path="tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj" />
     <Project Path="tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj" />
