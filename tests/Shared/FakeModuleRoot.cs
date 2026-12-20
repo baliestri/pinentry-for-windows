@@ -11,8 +11,6 @@ using PinentryForWindows.Contracts.Modules;
 namespace PinentryForWindows.Tests.Shared;
 
 /// <summary>A disposable module root under artifacts/tests with copies of the stand-in module pfw-fake.</summary>
-[SuppressMessage("ReSharper", "ClassNeverInstantiated.Global",
-  Justification = "Linked into the Windows tests, which install into their own data directory through InstallInto.")]
 internal sealed class FakeModuleRoot : IDisposable {
   [SuppressMessage("ReSharper", "MemberCanBePrivate.Global",
     Justification = "Channel and session tests connect with the protocol the stand-in module declares.")]
@@ -48,8 +46,6 @@ internal sealed class FakeModuleRoot : IDisposable {
         ]
         : capabilities);
 
-  [SuppressMessage("ReSharper", "UnusedMember.Global",
-    Justification = "Linked into the Windows tests, which install into a data directory with InstallInto instead.")]
   public string Install(ModuleManifest manifest, string? directoryName = null, string? mode = null)
     => InstallInto(Root, manifest, directoryName, mode);
 
