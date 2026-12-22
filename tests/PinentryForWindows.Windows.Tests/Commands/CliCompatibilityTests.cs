@@ -228,6 +228,22 @@ public sealed class CliCompatibilityTests {
     finally { Directory.Delete(directory, true); }
   }
 
+  [Fact]
+  public async Task Doctor_shows_the_report_of_an_installed_module() {
+    var directory = TestDirectory();
+    try {
+      FakeModuleRoot.InstallInto(Path.Combine(directory, "modules"), FakeModuleRoot.Manifest());
+
+      var result = await RunAsync(directory, "doctor", "--no-color");
+
+      Assert.Contains("MODULES", result.StdOut, StringComparison.Ordinal);
+      Assert.Contains("MODULE FAKE", result.StdOut, StringComparison.Ordinal);
+      Assert.Contains("fake agent", result.StdOut, StringComparison.Ordinal);
+      Assert.Contains("PFW503", result.StdOut, StringComparison.Ordinal);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
   private static string TestDirectory() {
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
     var directory = Path.Combine(root, "artifacts", "tests", Guid.NewGuid().ToString("N"));

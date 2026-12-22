@@ -1,7 +1,6 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
-using System.Diagnostics.CodeAnalysis;
 using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
 using Spectre.Console;
@@ -16,8 +15,6 @@ namespace PinentryForWindows.Cli.Doctor;
 public sealed class DoctorRegistry(string subtitle, TextWriter? output = null) {
   private readonly List<IDoctorCheck> _checks = [];
 
-  [SuppressMessage("ReSharper", "UnusedMember.Global",
-    Justification = "The Windows and Linux doctor commands expose their registries so tests can see which checks run.")]
   public IReadOnlyList<IDoctorCheck> Checks => _checks;
 
   private bool Interactive => output is null && CliOutput.IsInteractive;

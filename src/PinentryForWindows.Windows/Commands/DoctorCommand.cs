@@ -36,6 +36,6 @@ internal sealed class DoctorCommand(ProductInfo product) : ICliCommand {
           return 2;
       }
 
-    return await PinentryDiagnostics.RunAsync(product, fix, assumeYes, ct).ConfigureAwait(false);
+    return await PinentryDiagnostics.CreateRegistry(product).RunAsync(fix, assumeYes, ct).ConfigureAwait(false);
   }
 }
