@@ -17,6 +17,7 @@ internal static class AppCommands {
     => new CommandRegistry(product, output, error)
       .Add(new DoctorCommand(product))
       .Add(new ConfigureCommand())
+      .Add(new ModuleCommand(product, LinuxModules.CreateCatalog(), LinuxModules.CreateInstaller))
       .Add(new IdentityCommand())
       .UseFallback(new ModuleDispatcher(LinuxModules.CreateCatalog(), LinuxModules.CorePath, Process.Start));
 }

@@ -17,6 +17,10 @@ internal static class WindowsModules {
   public static ModuleCatalog CreateCatalog()
     => new(ModuleRoots.WithEnvironment(ManagedRoot));
 
+  public static ModuleInstaller CreateInstaller(HttpClient http)
+    => new(CreateCatalog(), new GitHubModuleReleaseSource(http), new AuthenticodeVerifier(Environment.ProcessPath),
+      ModuleRuntime.Current);
+
   public static string CorePath()
     => Environment.ProcessPath ?? throw new CodedException(ErrorCode.ExecutablePathUnavailable);
 }

@@ -63,7 +63,7 @@ public sealed class VersionCommandTests {
       .RunAsync(["--help"], TestContext.Current.CancellationToken));
     var help = output.ToString();
     var listed = help.Split('\n').Select(static line => line.Trim().Split(' ')[0]).ToList();
-    Assert.All(["doctor", "configure", "identity"],
+    Assert.All(["doctor", "configure", "module", "identity"],
       name => Assert.Contains(name, listed, StringComparer.Ordinal));
     Assert.DoesNotContain("agent", listed, StringComparer.Ordinal);
     Assert.InRange(listed.IndexOf("configure"), 0, listed.IndexOf("identity"));

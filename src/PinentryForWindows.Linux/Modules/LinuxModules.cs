@@ -23,6 +23,9 @@ internal static class LinuxModules {
   public static ModuleCatalog CreateCatalog()
     => new(ModuleRoots.WithEnvironment(ManagedRoot));
 
+  public static ModuleInstaller CreateInstaller(HttpClient http)
+    => new(CreateCatalog(), new GitHubModuleReleaseSource(http), HashOnlyVerifier.Instance, ModuleRuntime.Current);
+
   /// <summary>The path gpg-agent and units would use, which on Nix is the wrapper, not the process image.</summary>
   public static string CorePath()
     => RelayExecutable.Path;

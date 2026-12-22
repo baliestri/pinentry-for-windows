@@ -141,7 +141,7 @@ public sealed class CliCompatibilityTests {
       output, new StringWriter());
 
     Assert.Equal(0, await registry.RunAsync(["--help"], TestContext.Current.CancellationToken));
-    Assert.Equal(new[] { "doctor", "configure", "cache", "broker", "client" },
+    Assert.Equal(new[] { "doctor", "configure", "module", "cache", "broker", "client" },
       registry.Commands.Select(static command => command.Name), StringComparer.Ordinal);
     var help = output.ToString();
     Assert.StartsWith("Pinentry for Windows v3.0.0 (abc1234 2026-12-18, zlib/libpng License)", help,
@@ -209,6 +209,21 @@ public sealed class CliCompatibilityTests {
       Assert.Contains("args=exit=4\n", received, StringComparison.Ordinal);
       Assert.Contains("PFW_COLOR=never\n", received, StringComparison.Ordinal);
       Assert.Contains("pfw.exe\n", received, StringComparison.OrdinalIgnoreCase);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Module_list_shows_modules_of_the_data_directory() {
+    var directory = TestDirectory();
+    try {
+      FakeModuleRoot.InstallInto(Path.Combine(directory, "modules"), FakeModuleRoot.Manifest());
+
+      var result = await RunAsync(directory, "module", "list", "--no-color");
+
+      Assert.Equal(0, result.ExitCode);
+      Assert.Contains("fake", result.StdOut, StringComparison.Ordinal);
+      Assert.Contains("managed", result.StdOut, StringComparison.Ordinal);
     }
     finally { Directory.Delete(directory, true); }
   }
