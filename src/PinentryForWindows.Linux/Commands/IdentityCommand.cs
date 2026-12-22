@@ -30,7 +30,8 @@ internal sealed class IdentityCommand : ICliCommand {
     ]);
   }
 
-  public Task<int> RunAsync(string[] args, CancellationToken ct) => Task.FromResult(Run(args));
+  public Task<int> RunAsync(string[] args, CancellationToken ct)
+    => Task.FromResult(Run(args));
 
   private static int Run(string[] args) {
     if (!RelayDirectory.TryExtract(args, out var relayDir, out var positional)) {

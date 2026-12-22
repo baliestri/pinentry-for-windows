@@ -438,9 +438,11 @@ public sealed class PinentryProtocolTests {
       return ValueTask.CompletedTask;
     }
 
-    public void Seed(string origin, string key, string value) => _entries[(origin, key)] = value;
+    public void Seed(string origin, string key, string value)
+      => _entries[(origin, key)] = value;
 
-    public bool Contains(string origin, string key) => _entries.ContainsKey((origin, key));
+    public bool Contains(string origin, string key)
+      => _entries.ContainsKey((origin, key));
   }
 
   private sealed class ScriptedStream(byte[] input) : Stream {
@@ -473,7 +475,8 @@ public sealed class PinentryProtocolTests {
       return ValueTask.FromResult(size);
     }
 
-    public override void Write(byte[] buffer, int offset, int count) => _output.Write(buffer, offset, count);
+    public override void Write(byte[] buffer, int offset, int count)
+      => _output.Write(buffer, offset, count);
 
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
       => _output.WriteAsync(buffer, cancellationToken);

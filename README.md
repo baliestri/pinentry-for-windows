@@ -7,7 +7,7 @@ the WSL relay forwards only the pinentry conversation to the Windows desktop.
 ## What it looks like
 
 | Signing request from Windows                                                                                                               | Signing request from WSL2 (`archlinux`)                                                                                                           |
-| :----------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ |
+|:-------------------------------------------------------------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------|
 | <img src=".github/images/windows-security-windows.png" alt="Windows Security passphrase prompt for a Windows signing request" width="420"> | <img src=".github/images/windows-security-wsl.png" alt="Windows Security passphrase prompt labeled Pinentry for Windows [archlinux]" width="420"> |
 
 Both are real Windows Security windows opened with **fictitious signing requests** for these screenshots. The WSL title
@@ -28,7 +28,7 @@ shows the paired distribution; there is no editable username field. You never ne
 ## Choose where your key lives
 
 | Your GnuPG key is in | Configure this `pinentry-program`                                 | The prompt appears on                              |
-| :------------------- | :---------------------------------------------------------------- | :------------------------------------------------- |
+|:---------------------|:------------------------------------------------------------------|:---------------------------------------------------|
 | Windows              | `pfw.exe`, `pfw-windows-x86_64.exe`, or `pfw-windows-aarch64.exe` | Windows desktop                                    |
 | WSL2                 | `pfw`, `pfw-linux-x86_64`, or `pfw-linux-aarch64`                 | Windows desktop, labeled with the WSL distribution |
 
@@ -46,7 +46,8 @@ scoop bucket add pinentry-for-windows https://github.com/baliestri/pinentry-for-
 scoop install pinentry-for-windows/pinentry-for-windows
 ```
 
-Scoop installs `pfw.exe` for your architecture (`64bit` / `x86_64` or `arm64` / `aarch64`) and adds a `pfw` shim to `PATH`. It does **not**
+Scoop installs `pfw.exe` for your architecture (`64bit` / `x86_64` or `arm64` / `aarch64`) and adds a `pfw` shim to
+`PATH`. It does **not**
 modify `gpg-agent.conf` automatically. To configure Windows GnuPG interactively (backing up `gpg-agent.conf`, asking
 before replacing an existing `pinentry-program`, and restarting `gpg-agent`), run `pfw configure`, then verify
 prerequisites with `pfw doctor`:
@@ -80,8 +81,8 @@ irm 'https://exec.baliestri.dev/pfw-setup.ps1' | iex
 The shortcut URLs currently return HTTP 302 to the raw scripts on `develop`; the commands stay the same when the
 shortcuts later point to `main`. `irm` follows that redirect automatically.
 
-The installer chooses `pfw-windows-x86_64.exe` or `pfw-windows-aarch64.exe`, verifies its release SHA-256 checksum, configures the
-**Windows**
+The installer chooses `pfw-windows-x86_64.exe` or `pfw-windows-aarch64.exe`, verifies its release SHA-256 checksum,
+configures the **Windows**
 `gpg-agent.conf`, and restarts the Windows agent. If it finds another `pinentry-program`, it asks before replacing it.
 The default installation directory is GnuPG's `bindir`, which may require running the installation shell with elevation;
 the installed pinentry itself runs normally as your Windows user.
@@ -160,7 +161,8 @@ called `pfw`; the commands below say which side each one runs on.
    pfw client approve '\\wsl.localhost\archlinux\home\YOUR_USER\.config\PinentryForWindows\relay\client.cer' wsl:archlinux
    ```
 
-4. **Start the broker on Windows** (if you did not start it in step 1) and **pin `broker.cer` + activate pinentry in WSL**:
+4. **Start the broker on Windows** (if you did not start it in step 1) and **pin `broker.cer` + activate pinentry in
+   WSL**:
 
    ```powershell
    pfw broker start
@@ -308,7 +310,7 @@ initial device credential and asks for a fresh verification whenever the persist
 below are from that **first-time setup** (later reads also require Hello):
 
 | Create the protected credential                                                                                                                        | Confirm with Windows Hello                                                                                                                                 |
-| :----------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|:-------------------------------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------|
 | <img src=".github/images/windows-hello-setup.png" alt="Windows Security offering to save the Pinentry for Windows passkey on this device" width="400"> | <img src=".github/images/windows-hello.png" alt="Windows Hello asking for a PIN while creating the protected Pinentry for Windows credential" width="400"> |
 
 If Hello is cancelled or unavailable, enter the passphrase in Windows Security instead. **Smart-card and hardware-token
@@ -327,16 +329,16 @@ To remove the optional persistent cache credential and all its entries, run:
 Every error carries a code such as `PFW201`, with its cause and fix. Look it up in the
 [error code reference](wiki/errors.md), which also translates messages from older releases.
 
-| What you see                          | What to check                                                                                                                                                                                                            |
-| :------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No prompt on Windows                  | Run `pfw doctor` (or `pfw doctor --fix`) using your installed path, check the Windows `gpg-agent.conf`, then restart that agent with `gpgconf --kill gpg-agent`.                                                         |
-| No WSL prompt                         | Start the broker (`pfw broker start`), confirm the one-time Hyper-V service registration and WSL certificate pairing, and activate the relay in that distribution. Restart its agent with `gpgconf --kill gpg-agent`.    |
-| Relay refuses its private key         | Keep `~/.config/PinentryForWindows/relay` on the **Linux** filesystem, not under `/mnt/c`; its directory needs `0700` and its private key `0600` (`pfw doctor --fix` in WSL can repair permissions).                     |
-| No **Remember me** box                | Card PINs and requests without external-cache permission or a stable software-key identity are not eligible. Normal passphrase entry still works.                                                                        |
-| Hello cancelled or not available      | Type the passphrase normally. `pfw doctor` reports prerequisites but does not prove that a PRF assertion succeeds on this device.                                                                                        |
-| Second signature shows no window      | `gpg-agent` may already have the passphrase in its own short-lived cache; it did not necessarily access the persistent cache.                                                                                            |
-| Bridge reports an expired certificate | Bridge certificates last one year. Follow [Renew the bridge certificates](#add-a-wsl2-distribution); `pfw doctor` shows the dates.                                                                                       |
-| **Remember me** no longer saves       | The Windows Hello passkey was probably removed. Run `pfw cache clear` to drop the unusable entries; the next saved passphrase creates a new passkey.                                                                     |
+| What you see                          | What to check                                                                                                                                                                                                         |
+|:--------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| No prompt on Windows                  | Run `pfw doctor` (or `pfw doctor --fix`) using your installed path, check the Windows `gpg-agent.conf`, then restart that agent with `gpgconf --kill gpg-agent`.                                                      |
+| No WSL prompt                         | Start the broker (`pfw broker start`), confirm the one-time Hyper-V service registration and WSL certificate pairing, and activate the relay in that distribution. Restart its agent with `gpgconf --kill gpg-agent`. |
+| Relay refuses its private key         | Keep `~/.config/PinentryForWindows/relay` on the **Linux** filesystem, not under `/mnt/c`; its directory needs `0700` and its private key `0600` (`pfw doctor --fix` in WSL can repair permissions).                  |
+| No **Remember me** box                | Card PINs and requests without external-cache permission or a stable software-key identity are not eligible. Normal passphrase entry still works.                                                                     |
+| Hello cancelled or not available      | Type the passphrase normally. `pfw doctor` reports prerequisites but does not prove that a PRF assertion succeeds on this device.                                                                                     |
+| Second signature shows no window      | `gpg-agent` may already have the passphrase in its own short-lived cache; it did not necessarily access the persistent cache.                                                                                         |
+| Bridge reports an expired certificate | Bridge certificates last one year. Follow [Renew the bridge certificates](#add-a-wsl2-distribution); `pfw doctor` shows the dates.                                                                                    |
+| **Remember me** no longer saves       | The Windows Hello passkey was probably removed. Run `pfw cache clear` to drop the unusable entries; the next saved passphrase creates a new passkey.                                                                  |
 
 Set `PFW_VERBOSE=1` before starting the affected pinentry, broker, or relay for fixed-category diagnostics on stderr.
 Windows and WSL each read their **own** environment; restart the corresponding `gpg-agent` after changing it. Extra
@@ -375,7 +377,10 @@ Remove the pairing on Windows with `pfw client remove wsl:<distro>`, then remove
 pfw configure --undo --revoked-on-windows
 ```
 
-(If you installed the relay with `setup-wsl.sh`, you can also use `curl -fsSL https://exec.baliestri.dev/pfw-setup-wsl.sh | bash -s -- --uninstall` and `--uninstall --revoked-on-windows` to delete the downloaded binary as well.) Use the confirmation flag only after revocation (or after the Windows broker identity has itself been removed).
+(If you installed the relay with `setup-wsl.sh`, you can also use
+`curl -fsSL https://exec.baliestri.dev/pfw-setup-wsl.sh | bash -s -- --uninstall` and `--uninstall --revoked-on-windows`
+to delete the downloaded binary as well.) Use the confirmation flag only after revocation (or after the Windows broker
+identity has itself been removed).
 
 ## Technical reference
 
@@ -397,24 +402,24 @@ The relay writes only Assuan to stdout; redacted errors and opt-in diagnostics g
 
 The Windows binary accepts these commands (paths are local to Windows):
 
-| Invocation                                                  | Purpose                                                                                           |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `pfw.exe`                                                   | Serve one local Assuan pinentry session on stdin/stdout.                                          |
-| `pfw.exe --help` or `-h`                                    | Show product title (`Pinentry for Windows`), version, license, and command usage.                 |
-| `pfw.exe --version` or `-V`                                 | Print product title, `vX.Y.Z`, commit SHA/date, and license (`zlib/libpng License`).              |
-| `pfw.exe ... --no-color`                                    | Disable ANSI/colored output for any command (also honors `NO_COLOR`).                             |
-| `pfw.exe doctor [--fix] [--yes]`                            | Check prerequisites, GnuPG, cache, and WSL2 bridge (optionally fix issues).                       |
-| `pfw.exe configure [--gpg \| --bridge \| --undo] [...]`     | Guided setup or teardown for Windows GnuPG and optional WSL2 bridge (`--print-only` supported).   |
-| `pfw.exe cache clear [<key\|dir>]`                          | Clear persistent cache (all, local 40-hex keygrip with optional `n/`/`s/`/`u/`, or explicit dir). |
-| `pfw.exe broker init\|renew\|reset [<dir>]`                 | Create, renew, or remove Windows broker identity and paired clients.                              |
-| `pfw.exe broker run\|start [<dir>]`                         | Run the Windows broker in the foreground, or start it hidden in the background.                   |
-| `pfw.exe broker stop\|status [<dir>]`                       | Stop or inspect the background Windows broker (`0` running, `1` stopped).                         |
-| `pfw.exe broker autostart enable [<dir>]` / `disable`       | Manage HKCU sign-in autostart for the background Windows broker.                                  |
-| `pfw.exe broker vm-id <distribution>`                       | Report the running WSL VM ID, or `not running`.                                                   |
-| `pfw.exe client list`                                       | List paired clients with origin, fingerprint prefix, expiry date, and granted protocols.          |
-| `pfw.exe client approve\|replace <cert> wsl:<distro>`       | Pair a public WSL client certificate, or pair a renewed one and remove that origin's old pairing. |
-| `pfw.exe client remove <client> [--yes]`                    | Remove a pairing and its grants, after confirmation.                                              |
-| `pfw.exe client grant\|revoke <client> <protocol>`          | Record or remove a module protocol, such as `pfw-ssh-agent/1`, for a client.                      |
+| Invocation                                              | Purpose                                                                                           |
+|---------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| `pfw.exe`                                               | Serve one local Assuan pinentry session on stdin/stdout.                                          |
+| `pfw.exe --help` or `-h`                                | Show product title (`Pinentry for Windows`), version, license, and command usage.                 |
+| `pfw.exe --version` or `-V`                             | Print product title, `vX.Y.Z`, commit SHA/date, and license (`zlib/libpng License`).              |
+| `pfw.exe ... --no-color`                                | Disable ANSI/colored output for any command (also honors `NO_COLOR`).                             |
+| `pfw.exe doctor [--fix] [--yes]`                        | Check prerequisites, GnuPG, cache, and WSL2 bridge (optionally fix issues).                       |
+| `pfw.exe configure [--gpg \| --bridge \| --undo] [...]` | Guided setup or teardown for Windows GnuPG and optional WSL2 bridge (`--print-only` supported).   |
+| `pfw.exe cache clear [<key\|dir>]`                      | Clear persistent cache (all, local 40-hex keygrip with optional `n/`/`s/`/`u/`, or explicit dir). |
+| `pfw.exe broker init\|renew\|reset [<dir>]`             | Create, renew, or remove Windows broker identity and paired clients.                              |
+| `pfw.exe broker run\|start [<dir>]`                     | Run the Windows broker in the foreground, or start it hidden in the background.                   |
+| `pfw.exe broker stop\|status [<dir>]`                   | Stop or inspect the background Windows broker (`0` running, `1` stopped).                         |
+| `pfw.exe broker autostart enable [<dir>]` / `disable`   | Manage HKCU sign-in autostart for the background Windows broker.                                  |
+| `pfw.exe broker vm-id <distribution>`                   | Report the running WSL VM ID, or `not running`.                                                   |
+| `pfw.exe client list`                                   | List paired clients with origin, fingerprint prefix, expiry date, and granted protocols.          |
+| `pfw.exe client approve\|replace <cert> wsl:<distro>`   | Pair a public WSL client certificate, or pair a renewed one and remove that origin's old pairing. |
+| `pfw.exe client remove <client> [--yes]`                | Remove a pairing and its grants, after confirmation.                                              |
+| `pfw.exe client grant\|revoke <client> <protocol>`      | Record or remove a module protocol, such as `pfw-ssh-agent/1`, for a client.                      |
 
 Every `client` command also accepts `--broker-dir <dir>`. `<client>` is a `client.cer` path, an exact origin such as
 `wsl:archlinux`, or at least 8 hexadecimal digits from the start of the certificate fingerprint. Removing a client
@@ -423,17 +428,17 @@ uses grants yet. `--ui-helper` is an internal, per-prompt process mode; it is no
 
 The Linux binary accepts:
 
-| Invocation                                                | Purpose                                                                    |
-| --------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `pfw`                                                     | Serve the WSL pinentry using `~/.config/PinentryForWindows/relay`.         |
-| `pfw --run <relay-directory>`                             | Serve Assuan pinentry using an explicit relay identity directory.          |
-| `pfw --help` or `-h`                                      | Show product title, version, license, and command usage.                   |
-| `pfw --version` or `-V`                                   | Print product title, `vX.Y.Z`, commit SHA/date, and `zlib/libpng License`. |
-| `pfw ... --no-color`                                      | Disable ANSI/colored output for any command (also honors `NO_COLOR`).      |
-| `pfw doctor [--fix] [--yes] [--dir <dir>]`                | Check identity, permissions, certificates, GnuPG, and 2.x leftovers.       |
-| `pfw configure [--dir <dir>] [--undo] [...]`              | Guided setup or teardown for the WSL2 pinentry.                            |
-| `pfw identity init\|renew\|remove [<relay-directory>]`    | Create, renew, or remove the Linux client key and public `client.cer`.     |
-| `pfw identity trust-broker <broker.cer> [--replace]`      | Pin or replace the Windows broker's public certificate (`--dir <dir>`).    |
+| Invocation                                             | Purpose                                                                    |
+|--------------------------------------------------------|----------------------------------------------------------------------------|
+| `pfw`                                                  | Serve the WSL pinentry using `~/.config/PinentryForWindows/relay`.         |
+| `pfw --run <relay-directory>`                          | Serve Assuan pinentry using an explicit relay identity directory.          |
+| `pfw --help` or `-h`                                   | Show product title, version, license, and command usage.                   |
+| `pfw --version` or `-V`                                | Print product title, `vX.Y.Z`, commit SHA/date, and `zlib/libpng License`. |
+| `pfw ... --no-color`                                   | Disable ANSI/colored output for any command (also honors `NO_COLOR`).      |
+| `pfw doctor [--fix] [--yes] [--dir <dir>]`             | Check identity, permissions, certificates, GnuPG, and 2.x leftovers.       |
+| `pfw configure [--dir <dir>] [--undo] [...]`           | Guided setup or teardown for the WSL2 pinentry.                            |
+| `pfw identity init\|renew\|remove [<relay-directory>]` | Create, renew, or remove the Linux client key and public `client.cer`.     |
+| `pfw identity trust-broker <broker.cer> [--replace]`   | Pin or replace the Windows broker's public certificate (`--dir <dir>`).    |
 
 For opt-in diagnostics, set `PFW_VERBOSE=1` **before starting** the Windows pinentry/broker or the WSL relay. Each side
 reads its own environment; setting the variable in Windows does not turn it on inside WSL. If `gpg-agent` was already
@@ -500,7 +505,7 @@ reject any verification you did not expect.
 ### Pinentry protocol behavior
 
 | Assuan command                                 | Behavior                                                                                                                                                     |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+|------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `GETPIN`                                       | Show Windows Security and return the passphrase, or a cancellation/timeout error.                                                                            |
 | `CONFIRM` / `CONFIRM --one-button` / `MESSAGE` | Show a native confirmation or information dialog.                                                                                                            |
 | `GETINFO version\|pid\|flavor\|ttyinfo`        | Return executable/protocol metadata.                                                                                                                         |

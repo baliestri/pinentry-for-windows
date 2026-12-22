@@ -30,5 +30,6 @@ internal sealed class ConfigureCommand : ICliCommand {
     ]);
   }
 
-  public Task<int> RunAsync(string[] args, CancellationToken ct) => ConfigureWorkflow.RunAsync(args, ct);
+  public Task<int> RunAsync(string[] args, CancellationToken ct)
+    => ConfigureWorkflow.RunAsync(args, ct);
 }
