@@ -140,7 +140,7 @@ try {
   throw "client list did not show the disposable pairing: $( $listed -join ' | ' )"
   }
 
-  $removed = @(& $PfwExecutable client remove wsl: pfw-bridge-test --yes --broker-dir $broker)
+  $removed = @(& $PfwExecutable client remove 'wsl:pfw-bridge-test' --yes --broker-dir $broker)
   if ($LASTEXITCODE -ne 0) {
   throw "client remove failed: $( $removed -join ' | ' )"
   }
