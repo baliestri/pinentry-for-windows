@@ -2,3 +2,4 @@ CreateFile
 GENERIC_ACCESS_RIGHTS
 GetStdHandle
 SetHandleInformation
+WIN32_ERROR

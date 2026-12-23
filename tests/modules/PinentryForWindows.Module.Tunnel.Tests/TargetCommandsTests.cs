@@ -40,6 +40,15 @@ public sealed class TargetCommandsTests : IDisposable {
   }
 
   [Fact]
+  public async Task Pipe_replaces_the_usual_one_on_windows_only() {
+    Assert.Equal(OperatingSystem.IsWindows() ? 0 : 2, await RunAsync("enable", "ssh", "--pipe", @"\\.\pipe\mine"));
+    Assert.Equal(OperatingSystem.IsWindows() ? new TunnelConfig(Ssh: true, SshPipe: "mine") : new TunnelConfig(),
+      Store().Load());
+    Assert.Equal(2, await RunAsync("enable", "gpg", "--pipe", "mine"));
+    Assert.Equal(2, await RunAsync("enable", "ssh", "--pipe", @"\\server\pipe\mine"));
+  }
+
+  [Fact]
   public async Task Enabling_again_keeps_the_chosen_location() {
     var config = new TunnelConfig(GpgSocket: "chosen", SshPipe: "chosen");
     Store().Save(config);

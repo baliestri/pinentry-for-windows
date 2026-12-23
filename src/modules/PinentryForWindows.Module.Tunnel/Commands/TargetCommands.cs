@@ -10,7 +10,7 @@ namespace PinentryForWindows.Module.Tunnel.Commands;
 internal static class TargetCommands {
   private static string EnableUsage
     => OperatingSystem.IsWindows()
-      ? "gpg [--socket <FILE>] | ssh"
+      ? "gpg [--socket <FILE>] | ssh [--pipe <NAME>]"
       : "<gpg|ssh>";
 
   public static IEnumerable<ICliCommand> Create(TunnelConfigStore store) {
@@ -33,6 +33,10 @@ internal static class TargetCommands {
       case ["--socket", var socket] when OperatingSystem.IsWindows() && target is TunnelTarget.Gpg &&
                                          !string.IsNullOrWhiteSpace(socket):
         config = config with { GpgSocket = Path.GetFullPath(socket) };
+        break;
+      case ["--pipe", var value] when OperatingSystem.IsWindows() && target is TunnelTarget.Ssh &&
+                                      PipeName.TryNormalize(value, out var pipe):
+        config = config with { SshPipe = pipe };
         break;
       default:
         return TunnelCommand.Misuse("enable");
