@@ -1,10 +1,11 @@
 <#
 .SYNOPSIS
-Runs protocol, option, interactive PIN, cache, and optional GPG smoke tests for PinentryForWindows.
+Runs the PIN, cache, dialog, GnuPG, and smart-card checks of pfw.exe that need real Windows components.
 
 .DESCRIPTION
-The default run avoids creating GPG keys. It drives pfw.exe directly over
-Assuan with a unique, disposable cache directory under repository artifacts.
+Drives pfw.exe over Assuan with a unique, disposable cache directory under repository
+artifacts. Choose at least one option below; most of them need a person at the desktop.
+PinentryProtocolTests covers the protocol itself without any prompt.
 
 Use -Interactive to run GETPIN/CredUI/Windows Hello scenarios.
 Use -RequireWindowsHelloCache to fail when a cache hit falls back to a normal prompt.
@@ -27,6 +28,8 @@ Use -CardSignOnly to sign a disposable message with a signing key already on
 the card. It may ask for the real card PIN; no card key is created or changed.
 Only use a disposable test passphrase. Test cache credentials are removed in cleanup.
 #>
+
+#Requires -Version 7
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
   Justification = 'Interactive smoke test: colored progress, instructions and PASS/FAIL lines are for the person at the console, not pipeline data.')]
@@ -129,13 +132,16 @@ function Invoke-CheckedCommand {
 
   $psi = [System.Diagnostics.ProcessStartInfo]::new()
   $psi.FileName = $FilePath
-  $psi.Arguments = ConvertTo-ProcessArgumentLine -Arguments $Arguments
+  foreach ($argument in $Arguments) {
+    $psi.ArgumentList.Add($argument)
+  }
   $psi.WorkingDirectory = $WorkingDirectory
   $psi.UseShellExecute = $false
   $psi.RedirectStandardOutput = $true
   $psi.RedirectStandardError = $true
   $psi.RedirectStandardInput = $null -ne $StandardInput
-  Set-ProcessEncoding -StartInfo $psi
+  $psi.StandardOutputEncoding = $Script:Utf8NoBom
+  $psi.StandardErrorEncoding = $Script:Utf8NoBom
 
   foreach ($entry in $Environment.GetEnumerator()) {
     $psi.Environment[$entry.Key] = [string]$entry.Value
@@ -198,52 +204,6 @@ $stderr
   }
 }
 
-function ConvertTo-ProcessArgumentLine {
-  param([string[]] $Arguments)
-
-  ($Arguments | ForEach-Object { ConvertTo-ProcessArgument $_ }) -join ' '
-}
-
-function ConvertTo-ProcessArgument {
-  param([string] $Argument)
-
-  if ($Argument -notmatch '[\s"]') {
-    return $Argument
-  }
-
-  $builder = [System.Text.StringBuilder]::new()
-  [void] $builder.Append('"')
-
-  $backslashes = 0
-  foreach ($char in $Argument.ToCharArray()) {
-    if ($char -eq '\') {
-      $backslashes++
-      continue
-    }
-
-    if ($char -eq '"') {
-      [void] $builder.Append(('\' * (($backslashes * 2) + 1)))
-      [void] $builder.Append('"')
-      $backslashes = 0
-      continue
-    }
-
-    if ($backslashes -gt 0) {
-      [void] $builder.Append(('\' * $backslashes))
-      $backslashes = 0
-    }
-
-    [void] $builder.Append($char)
-  }
-
-  if ($backslashes -gt 0) {
-    [void] $builder.Append(('\' * ($backslashes * 2)))
-  }
-
-  [void] $builder.Append('"')
-  $builder.ToString()
-}
-
 function Get-PinentryExecutable {
   $expected = Join-Path $Script:ProjectDir "bin\$Configuration\net10.0-windows10.0.26100.0\$Runtime\pfw.exe"
   if (Test-Path $expected) {
@@ -291,7 +251,9 @@ function Start-PinentrySession {
   $psi.RedirectStandardError = $true
   $psi.CreateNoWindow = $false
   $psi.Environment['PFW_DATA_DIR'] = $Script:TestDataDirectory
-  Set-ProcessEncoding -StartInfo $psi
+  $psi.StandardInputEncoding = $Script:Utf8NoBom
+  $psi.StandardOutputEncoding = $Script:Utf8NoBom
+  $psi.StandardErrorEncoding = $Script:Utf8NoBom
 
   $process = [System.Diagnostics.Process]::Start($psi)
 
@@ -303,10 +265,6 @@ function Start-PinentrySession {
 
   $banner = Read-AssuanResponse -Session $session -TimeoutSeconds $TimeoutSeconds
   Assert-True ($banner.Terminal -match '^OK\b') "Pinentry did not start correctly. Response: $( $banner.Lines -join ' | ' )"
-
-  # Windows PowerShell can emit a UTF-8 BOM on the first redirected stdin write.
-  # Send one ignored command so real test commands are not prefixed with it.
-  [void](Send-AssuanCommand -Session $session -Command 'NOP' -TimeoutSeconds 5)
 
   $session
 }
@@ -348,25 +306,6 @@ function Stop-PinentrySession {
     }
 
     $Session.Process.Dispose()
-  }
-}
-
-function Set-ProcessEncoding {
-  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
-    Justification = 'Only sets properties of an in-memory ProcessStartInfo; no system state changes.')]
-  param([System.Diagnostics.ProcessStartInfo] $StartInfo)
-
-  $properties = $StartInfo.GetType().GetProperties().Name
-  if ($StartInfo.RedirectStandardInput -and $properties -contains 'StandardInputEncoding') {
-    $StartInfo.StandardInputEncoding = $Script:Utf8NoBom
-  }
-
-  if ($StartInfo.RedirectStandardOutput -and $properties -contains 'StandardOutputEncoding') {
-    $StartInfo.StandardOutputEncoding = $Script:Utf8NoBom
-  }
-
-  if ($StartInfo.RedirectStandardError -and $properties -contains 'StandardErrorEncoding') {
-    $StartInfo.StandardErrorEncoding = $Script:Utf8NoBom
   }
 }
 
@@ -517,81 +456,6 @@ function New-Step {
     ForbiddenPatterns = $ForbiddenPatterns
     Instruction = $Instruction
   }
-}
-
-function Invoke-ProtocolAndOptionTest {
-  param([string] $ExecutablePath)
-
-  Write-Step 'Protocol and option coverage'
-  $testGrip = '0123456789ABCDEF0123456789ABCDEF01234567'
-
-  $basicSteps = @(
-    New-Step 'GETINFO version' -RequiredPatterns @('(?m)^D .+')
-    New-Step 'GETINFO pid' -RequiredPatterns @('(?m)^D \d+')
-    New-Step 'GETINFO flavor' -RequiredPatterns @('(?m)^D pinentry-for-windows$')
-    New-Step 'GETINFO ttyinfo' -RequiredPatterns @('(?m)^D CONOUT\$ w32$')
-    New-Step 'GETINFO unsupported-value' -TerminalPattern '^ERR\b' -RequiredPatterns @('unknown value')
-    New-Step 'OPTION allow-external-password-cache'
-    New-Step 'OPTION default-ok=Unlock'
-    New-Step 'OPTION default-cancel=Abort'
-    New-Step 'OPTION default-notok=Reject'
-    New-Step 'OPTION default-prompt=PIN:'
-    New-Step 'OPTION grab'
-    New-Step 'OPTION no-grab'
-    New-Step 'OPTION unknown-option=ignored'
-    New-Step 'SETTITLE Pinentry Test Window'
-    New-Step 'SETPROMPT PIN:'
-    New-Step 'SETOK _Unlock'
-    New-Step 'SETCANCEL _Cancel'
-    New-Step 'SETNOTOK _Reject'
-    New-Step 'SETTIMEOUT 1'
-    New-Step 'SETTIMEOUT invalid'
-    New-Step 'SETKEYINFO protocol-key'
-    New-Step 'SETKEYINFO --clear'
-    New-Step "CLEARPASSPHRASE $testGrip"
-    New-Step 'RESET'
-  )
-
-  [void](Invoke-AssuanScenario -Name 'basic commands and OPTION variants' -ExecutablePath $ExecutablePath -Steps $basicSteps)
-
-  [void](Invoke-AssuanScenario -Name 'SETDESC plain text' -ExecutablePath $ExecutablePath -Steps @(
-    New-Step 'SETDESC Plain description for prompt'
-    New-Step 'SETKEYINFO desc-plain-key'
-  ))
-
-  [void](Invoke-AssuanScenario -Name 'SETDESC key id extraction' -ExecutablePath $ExecutablePath -Steps @(
-    New-Step 'SETDESC Please unlock key ID ABCDEF1234567890'
-    New-Step 'SETKEYINFO desc-keyid-key'
-  ))
-
-  [void](Invoke-AssuanScenario -Name 'SETDESC MAC extraction' -ExecutablePath $ExecutablePath -Steps @(
-    New-Step 'SETDESC Device 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF'
-    New-Step 'SETKEYINFO desc-mac-key'
-  ))
-
-  [void](Invoke-AssuanScenario -Name 'SETDESC smart card holder/number extraction' -ExecutablePath $ExecutablePath -Steps @(
-    New-Step 'SETDESC Please unlock the card%0A%0ANumber: 31 184 111%0AHolder: Bruno Sales'
-    New-Step 'SETKEYINFO desc-card-key'
-  ))
-
-  [void](Invoke-AssuanScenario -Name 'invalid arity coverage' -ExecutablePath $ExecutablePath -Steps @(
-    New-Step 'GETINFO' -TerminalPattern '^ERR\b'
-    New-Step 'GETINFO a b' -TerminalPattern '^ERR\b'
-    New-Step 'OPTION' -TerminalPattern '^ERR\b'
-    New-Step 'SETTITLE' -TerminalPattern '^ERR\b'
-    New-Step 'SETPROMPT' -TerminalPattern '^ERR\b'
-    New-Step 'SETDESC' -TerminalPattern '^ERR\b'
-    New-Step 'SETERROR' -TerminalPattern '^ERR\b'
-    New-Step 'SETREPEAT' -TerminalPattern '^ERR\b'
-    New-Step 'SETREPEATERROR' -TerminalPattern '^ERR\b'
-    New-Step 'SETOK' -TerminalPattern '^ERR\b'
-    New-Step 'SETCANCEL' -TerminalPattern '^ERR\b'
-    New-Step 'SETNOTOK' -TerminalPattern '^ERR\b'
-    New-Step 'SETKEYINFO' -TerminalPattern '^ERR\b'
-    New-Step 'SETKEYINFO a b' -TerminalPattern '^ERR\b'
-    New-Step 'CLEARPASSPHRASE' -TerminalPattern '^ERR\b'
-    New-Step 'CLEARPASSPHRASE a b' -TerminalPattern '^ERR\b'
-  ))
 }
 
 function Invoke-CacheHitOrFallbackScenario {
@@ -1337,6 +1201,12 @@ function Remove-OptionalGpgKey {
 }
 
 try {
+  if (-not ($Interactive -or $RequireWindowsHelloCache -or $IncludeDialogTests -or $IncludeCancelTests -or
+    $IncludeGpgKeyTests -or $ProvisionGpgOnly -or $IncludeDecryptTest -or $IncludeCacheTests -or
+    $GpgCacheHitOnly -or $CardStatusOnly -or $CardSignOnly)) {
+    throw 'Choose what to run, for example -Interactive or -IncludeGpgKeyTests. See Get-Help for every option.'
+  }
+
   if (($CardStatusOnly -or $CardSignOnly) -and ($Interactive -or $RequireWindowsHelloCache -or $IncludeDialogTests -or
     $IncludeCancelTests -or $IncludeGpgKeyTests -or $ProvisionGpgOnly -or $IncludeDecryptTest -or
     $IncludeCacheTests -or $GpgCacheHitOnly -or ($CardStatusOnly -and $CardSignOnly))) {
@@ -1370,14 +1240,8 @@ try {
     Invoke-CardStatusTest -ExecutablePath $pinentryExe -Sign:$CardSignOnly
   }
   elseif (-not $GpgCacheHitOnly) {
-    Invoke-ProtocolAndOptionTest -ExecutablePath $pinentryExe
-
     if ($Interactive) {
       Invoke-InteractivePinentryTest -ExecutablePath $pinentryExe
-    }
-    else {
-      Write-Step 'Skipping interactive GETPIN/CredUI/Windows Hello scenarios'
-      Write-Host 'Run again with -Interactive to cover prompts, cache hits, Windows Hello, repeat success, and repeat mismatch.' -ForegroundColor Yellow
     }
 
     Invoke-OptionalDialogTest -ExecutablePath $pinentryExe

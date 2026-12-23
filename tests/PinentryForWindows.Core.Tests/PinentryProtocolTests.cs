@@ -244,9 +244,74 @@ public sealed class PinentryProtocolTests {
   }
 
   [Fact]
-  public async Task Setkeyinfo_rejects_multiple_arguments() {
-    var output = await RunAsync("SETKEYINFO a b\nBYE\n", new FakeUi("unused", false), new FakeCache());
-    Assert.Contains("ERR 67109144", output);
+  public async Task Getinfo_reports_the_program_and_its_process() {
+    var output = await RunAsync("GETINFO version\nGETINFO pid\nGETINFO flavor\nGETINFO ttyinfo\nBYE\n",
+      new FakeUi("unused", false), new FakeCache());
+
+    Assert.Matches(@"D \d+(\.\d+)+\nOK", output);
+    Assert.Contains($"D {Environment.ProcessId}\nOK", output);
+    Assert.Contains("D pinentry-for-windows\nOK", output);
+    Assert.Contains("D CONOUT$ w32\nOK", output);
+    Assert.DoesNotContain("ERR", output);
+  }
+
+  [Fact]
+  public async Task Getinfo_rejects_an_unknown_value() {
+    var output = await RunAsync("GETINFO unsupported-value\nBYE\n", new FakeUi("unused", false), new FakeCache());
+    Assert.Contains("ERR 67109144 unknown value", output);
+  }
+
+  [Theory]
+  [InlineData("OPTION allow-external-password-cache")]
+  [InlineData("OPTION default-ok=Unlock")]
+  [InlineData("OPTION default-cancel=Abort")]
+  [InlineData("OPTION default-notok=Reject")]
+  [InlineData("OPTION default-prompt=PIN:")]
+  [InlineData("OPTION grab")]
+  [InlineData("OPTION no-grab")]
+  [InlineData("OPTION unknown-option=ignored")]
+  [InlineData("SETTITLE Pinentry Test Window")]
+  [InlineData("SETDESC Please unlock key ID ABCDEF1234567890")]
+  [InlineData("SETDESC Device 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF")]
+  [InlineData("SETDESC Please unlock the card%0A%0ANumber: 31 184 111%0AHolder: Ada")]
+  [InlineData("SETPROMPT PIN:")]
+  [InlineData("SETOK _Unlock")]
+  [InlineData("SETCANCEL _Cancel")]
+  [InlineData("SETNOTOK _Reject")]
+  [InlineData("SETTIMEOUT 1")]
+  [InlineData("SETTIMEOUT invalid")]
+  [InlineData("SETKEYINFO protocol-key")]
+  [InlineData("SETKEYINFO --clear")]
+  [InlineData($"CLEARPASSPHRASE {GRIP}")]
+  [InlineData("RESET")]
+  public async Task Session_commands_are_accepted(string command) {
+    var output = await RunAsync(command + "\nBYE\n", new FakeUi("unused", false), new FakeCache());
+
+    Assert.DoesNotContain("ERR", output);
+    // The greeting, the command, and BYE each answer OK.
+    Assert.Equal(3, output.Split('\n').Count(static line => line.StartsWith("OK", StringComparison.Ordinal)));
+  }
+
+  [Theory]
+  [InlineData("GETINFO")]
+  [InlineData("GETINFO a b")]
+  [InlineData("OPTION")]
+  [InlineData("SETTITLE")]
+  [InlineData("SETPROMPT")]
+  [InlineData("SETDESC")]
+  [InlineData("SETERROR")]
+  [InlineData("SETREPEAT")]
+  [InlineData("SETREPEATERROR")]
+  [InlineData("SETOK")]
+  [InlineData("SETCANCEL")]
+  [InlineData("SETNOTOK")]
+  [InlineData("SETKEYINFO")]
+  [InlineData("SETKEYINFO a b")]
+  [InlineData("CLEARPASSPHRASE")]
+  [InlineData("CLEARPASSPHRASE a b")]
+  public async Task Commands_reject_a_wrong_number_of_arguments(string command) {
+    var output = await RunAsync(command + "\nBYE\n", new FakeUi("unused", false), new FakeCache());
+    Assert.Contains("\nERR ", output);
   }
 
   [Fact]
