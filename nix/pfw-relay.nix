@@ -27,8 +27,10 @@ buildDotnetModule {
     "${placeholder "out"}/bin/pfw"
   ];
 
+  # The lock files conflict with the restore flags below. The tool manifest only lists development tools, but the
+  # build would try to restore them without network access.
   postPatch = ''
-    rm -f src/PinentryForWindows.Linux/packages.lock.json
+    rm -f src/*/packages.lock.json dotnet-tools.json
   '';
 
   dotnetRestoreFlags = [
