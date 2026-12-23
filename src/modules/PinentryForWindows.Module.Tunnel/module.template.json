@@ -1,0 +1,11 @@
+{
+  "name": "tunnel",
+  "version": "__VERSION__",
+  "contractVersion": "__CONTRACT__",
+  "description": "Forward gpg-agent and SSH keys from WSL2 to Windows",
+  "protocols": ["pfw-gpg-agent-extra/1", "pfw-ssh-agent/1"],
+  "capabilities": ["cli", "tunnel-host", "tunnel-client", "doctor"],
+  "assets": {
+    "__RUNTIME__": { "file": "__FILE__", "sha256": "__SHA256__" }
+  }
+}

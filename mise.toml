@@ -28,6 +28,7 @@ run = [
   "dotnet test --project tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj -c Debug",
   "dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Debug",
   "dotnet test --project tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj -c Debug",
+  "dotnet test --project tests/modules/PinentryForWindows.Module.Tunnel.Tests/PinentryForWindows.Module.Tunnel.Tests.csproj -f net10.0 -c Debug",
 ]
 run_windows = "dotnet test --solution PinentryForWindows.slnx -c Debug"
 
@@ -72,6 +73,16 @@ run_windows = "dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.
 description = "Publish the Native AOT pfw of this system for ARM64"
 run = "dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj -c Release -r linux-arm64"
 run_windows = "dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj -c Release -r win-arm64"
+
+[tasks."publish:tunnel"]
+description = "Publish the Native AOT tunnel module of this system for x64, with its module.json"
+run = "dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj -f net10.0 -c Release -r linux-x64"
+run_windows = "dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj -f net10.0-windows10.0.26100.0 -c Release -r win-x64"
+
+[tasks."publish:tunnel:arm64"]
+description = "Publish the Native AOT tunnel module of this system for ARM64, with its module.json"
+run = "dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj -f net10.0 -c Release -r linux-arm64"
+run_windows = "dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj -f net10.0-windows10.0.26100.0 -c Release -r win-arm64"
 
 [tasks."measure:latency"]
 description = "Measure the prompt latency of a published pfw.exe with a person at the desktop (Windows)"

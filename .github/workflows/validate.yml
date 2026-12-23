@@ -204,6 +204,7 @@ jobs:
           dotnet test --project tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj -c Release
           dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Release
           dotnet test --project tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj -c Release
+          dotnet test --project tests/modules/PinentryForWindows.Module.Tunnel.Tests/PinentryForWindows.Module.Tunnel.Tests.csproj -f net10.0 -c Release
           bash tests/scripts/Test-InstallerWsl.sh
 
       - name: Publish ${{ matrix.runtime }} Native AOT

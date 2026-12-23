@@ -1,0 +1,4 @@
+CreateFile
+GENERIC_ACCESS_RIGHTS
+GetStdHandle
+SetHandleInformation
