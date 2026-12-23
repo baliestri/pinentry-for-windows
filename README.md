@@ -294,7 +294,8 @@ kept as grants of the matching protocols, which `pfw client list` shows.
 
 Using a GnuPG key held by the Windows `gpg-agent` (such as a YubiKey connected to Windows), or SSH keys served on
 Windows, from WSL2 or a Dev Container is not part of `pfw`. That forwarding is moving to the optional `tunnel` module,
-which has not been published yet. Until it is, stay on 2.3.x if you rely on it; the
+which has not been published yet. When it is, it will install with `pfw module install tunnel` on both sides; see
+[modules](wiki/modules.md). Until then, stay on 2.3.x if you rely on it; the
 [`S.gpg-agent.extra` guide](wiki/wsl-windows-gpg-agent.md) and the [SSH agent guide](wiki/wsl-windows-ssh-agent.md)
 describe the 2.3.x behavior. After an upgrade, `pfw doctor` in WSL warns when the 2.x agent relay service
 (`pfw-agent-relay.service`) is still installed.
@@ -420,6 +421,8 @@ The Windows binary accepts these commands (paths are local to Windows):
 | `pfw.exe client approve\|replace <cert> wsl:<distro>`   | Pair a public WSL client certificate, or pair a renewed one and remove that origin's old pairing. |
 | `pfw.exe client remove <client> [--yes]`                | Remove a pairing and its grants, after confirmation.                                              |
 | `pfw.exe client grant\|revoke <client> <protocol>`      | Record or remove a module protocol, such as `pfw-ssh-agent/1`, for a client.                      |
+| `pfw.exe module list\|install\|update\|remove [...]`    | Manage optional [modules](wiki/modules.md).                                                       |
+| `pfw.exe <module> [...]`                                | Run an installed module.                                                                          |
 
 Every `client` command also accepts `--broker-dir <dir>`. `<client>` is a `client.cer` path, an exact origin such as
 `wsl:archlinux`, or at least 8 hexadecimal digits from the start of the certificate fingerprint. Removing a client
@@ -439,6 +442,8 @@ The Linux binary accepts:
 | `pfw configure [--dir <dir>] [--undo] [...]`           | Guided setup or teardown for the WSL2 pinentry.                            |
 | `pfw identity init\|renew\|remove [<relay-directory>]` | Create, renew, or remove the Linux client key and public `client.cer`.     |
 | `pfw identity trust-broker <broker.cer> [--replace]`   | Pin or replace the Windows broker's public certificate (`--dir <dir>`).    |
+| `pfw module list\|install\|update\|remove [...]`       | Manage optional [modules](wiki/modules.md).                                |
+| `pfw <module> [...]`                                   | Run an installed module.                                                   |
 
 For opt-in diagnostics, set `PFW_VERBOSE=1` **before starting** the Windows pinentry/broker or the WSL relay. Each side
 reads its own environment; setting the variable in Windows does not turn it on inside WSL. If `gpg-agent` was already

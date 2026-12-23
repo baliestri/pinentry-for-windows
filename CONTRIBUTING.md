@@ -22,8 +22,9 @@ The source is grouped by responsibility:
 | `PinentryForWindows.Windows`   | Windows executable: broker, paired clients, cache, and UI. Publishes `pfw.exe`.        |
 | `PinentryForWindows.Linux`     | Linux connection, identity, and certificate validation. Publishes `pfw`.               |
 
-All of them live under `src/`. Each has a test project under `tests/` with the same name plus `.Tests`; the error assertion
-helper in `tests/Shared/` is linked into the Windows and Linux test projects. The PowerShell and Bash validation scripts are in `tests/scripts/`. The release
+All of them live under `src/`. Each has a test project under `tests/` with the same name plus `.Tests`; the helpers in
+`tests/Shared/` are linked into the test projects that need them. `tests/PinentryForWindows.FakeModule` builds `pfw-fake`,
+a stand-in [module](wiki/modules.md) that the tests install to check dispatch, doctor reports and broker sessions. The PowerShell and Bash validation scripts are in `tests/scripts/`. The release
 workflow renames the two executables to the architecture-suffixed assets listed in the README
 (`pfw-windows-<arch>.exe` and `pfw-linux-<arch>`).
 
@@ -128,6 +129,9 @@ measurements.
 
 - **Interop is generated.** CsWin32 generates Windows interop from `src/PinentryForWindows.Windows/NativeMethods.txt`; edit
   that input, not the generated files under `obj/`.
+- **Module contracts have one serializer.** Every JSON document shared with modules goes through `ContractsJsonContext`;
+  add new contract types there with `[JsonSerializable]`.
+- **Environment variables are listed in `.env.example`.** Update it when `pfw` starts or stops reading one.
 - **Diagnostics stay redacted.** Protocol stdout carries Assuan only. Never log passphrases, Assuan payloads, key
   descriptions or grips, or certificate contents.
 - **Documentation is in English.** Do not state a validation that was not run.

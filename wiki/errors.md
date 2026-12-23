@@ -312,8 +312,8 @@ Raised by: Linux
 specific code.
 
 - Run `pfw doctor` on Windows and in WSL, and fix the certificate problems they show.
-- On the broker side, this code is also recorded when a relay asks for `gpg-agent` or SSH and that forwarding is off.
-  The relay shows [PFW505](#pfw505) or [PFW510](#pfw510) in that case.
+- For a [module](modules.md) channel, both sides also report this code when no module installed on Windows serves the
+  protocol that WSL asked for. Run `pfw module list` on Windows.
 
 Raised by: core
 
@@ -328,7 +328,7 @@ reason, but Windows can: run `pfw doctor` there and look at the last broker erro
 | [PFW405](#pfw405)   | It is paired, but has no access to `gpg-agent`           |
 | [PFW408](#pfw408)   | It is paired, but cannot use the Windows SSH keys        |
 | [PFW409](#pfw409)   | It is paired, but has no grant for the protocol it asked |
-| [PFW703](#pfw703)   | No installed module serves the protocol it asked for     |
+| [PFW703](#pfw703)   | The module was removed while the client was connecting   |
 | [PFW503](#pfw503)   | The Windows `gpg-agent` is unavailable                   |
 | [PFW509](#pfw509)   | The Windows SSH agent is unavailable                     |
 | [PFW511](#pfw511)   | The SSH agent pipe belongs to another user               |
@@ -399,7 +399,8 @@ Raised by: Windows
 
 ### PFW406
 
-**A WSL session ended with an error** after the client had been accepted.
+**A WSL session ended with an error** after the client had been accepted. For a [module](modules.md) session, the module
+could not be started or exited with an error.
 
 - Try again. If it repeats, stop the broker and run it in a terminal with `PFW_VERBOSE=1`: `pfw broker run`.
 
@@ -618,8 +619,8 @@ protocol a channel asked for, or no release of the module has a build for this s
 
 - `pfw module list` shows the installed modules.
 - `pfw module install <name>` installs one.
-- On Windows, the broker records this code when a client asks for a protocol no installed module serves; the client
-  only sees the connection close.
+- On Windows, the broker records this code when the module is removed while a client is connecting; the client only sees
+  the connection close. When no module served the protocol to begin with, the code is [PFW303](#pfw303).
 
 Raised by: core
 
@@ -657,7 +658,7 @@ Raised by: core
 ### PFW707
 
 **A module did not finish in time.** It did not answer `pfw doctor` within 10 seconds, or, on Windows, it kept running
-for 30 seconds after the client of its session left. `pfw` stopped it.
+for 30 seconds after its session ended. `pfw` stopped it.
 
 - Update it: `pfw module update <name>`.
 - If it repeats, run it with `PFW_VERBOSE=1` to see where it stops.
