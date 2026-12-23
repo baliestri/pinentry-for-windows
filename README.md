@@ -515,8 +515,8 @@ reject any verification you did not expect.
 | `CONFIRM` / `CONFIRM --one-button` / `MESSAGE` | Show a native confirmation or information dialog.                                                                                                            |
 | `GETINFO version\|pid\|flavor\|ttyinfo`        | Return executable/protocol metadata.                                                                                                                         |
 | `SETTITLE`, `SETDESC`, `SETPROMPT`, `SETERROR` | Set per-session dialog text; the Windows Security title for `GETPIN` is fixed as described above, while `SETTITLE` still applies to `CONFIRM` and `MESSAGE`. |
-| `SETREPEAT`, `SETREPEATERROR`, `SETTIMEOUT`    | Configure repeat entry and timeout; the repeat-error text is accepted as session metadata.                                                                   |
-| `SETOK`, `SETCANCEL`, `SETNOTOK`               | Record button labels; Windows dialogs use the labels their native controls support.                                                                          |
+| `SETREPEAT`, `SETREPEATERROR`, `SETTIMEOUT`    | Configure repeat entry and timeout; the repeat-error text is accepted and ignored.                                                                           |
+| `SETOK`, `SETCANCEL`, `SETNOTOK`               | Set the button labels of the dialogs; the third label (`SETNOTOK`) is accepted and ignored.                                                                  |
 | `SETKEYINFO`, `CLEARPASSPHRASE <keygrip>`      | Set/clear software-key cache identity or remove this origin's cached passphrase.                                                                             |
 | `OPTION`, `RESET`, `BYE`, `NOP`, `HELP`        | Handled by AssuanLibrary; `RESET` clears transient state without changing the authenticated origin.                                                          |
 

@@ -19,9 +19,10 @@ internal sealed class UiCoordinator(Action<ErrorCode> reportError) : IPinentryUi
         deadline.CancelAfter(TimeSpan.FromSeconds(request.TimeoutSeconds));
       }
 
-      try { return UiGate.Run(() => RunWorker(request, deadline.Token), deadline.Token); }
+      var expiring = deadline.Token;
+      try { return UiGate.Run(() => RunWorker(request, expiring), expiring); }
       catch (OperationCanceledException error) when (!ct.IsCancellationRequested &&
-                                                     deadline.IsCancellationRequested) {
+                                                     expiring.IsCancellationRequested) {
         throw new TimeoutException("Pinentry prompt timed out.", error);
       }
       catch (Exception error) when (error is not OperationCanceledException) {

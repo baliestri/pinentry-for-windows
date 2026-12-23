@@ -16,7 +16,8 @@ if (!OperatingSystem.IsLinux()) {
   return 1;
 }
 
-using var stop = new CancellationTokenSource();
+// Lives as long as the process: Ctrl+C can still arrive while Main returns, when a disposed source would throw.
+var stop = new CancellationTokenSource();
 var product = ProductInfo.FromAssembly(typeof(RelayIdentity).Assembly, "pfw",
   "GnuPG pinentry for WSL2 that asks on the Windows desktop");
 Console.CancelKeyPress += (_, e) =>

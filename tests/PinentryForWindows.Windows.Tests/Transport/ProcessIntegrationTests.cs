@@ -33,9 +33,9 @@ public sealed class ProcessIntegrationTests {
     var commands = new[] {
       nativeEncoding.GetBytes("OPTION default-prompt=Code personnel\u00a0:\n"),
       nativeEncoding.GetBytes("OPTION default-tt-visi=Rendre la phrase secrète visible\n"),
-      Encoding.UTF8.GetBytes("SETDESC Veuillez déverrouiller la clef OpenPGP%0Acréée en 2026\n"),
+      "SETDESC Veuillez déverrouiller la clef OpenPGP%0Acréée en 2026\n"u8.ToArray(),
       nativeEncoding.GetBytes("SETPROMPT Phrase secrète\u00a0:\n"),
-      Encoding.ASCII.GetBytes("BYE\n")
+      "BYE\n"u8.ToArray()
     };
 
     try {

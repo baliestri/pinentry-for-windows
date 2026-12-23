@@ -10,10 +10,12 @@ internal static class AssuanRelay {
   public static async Task RunAsync(Stream input, Stream output, Stream secure, CancellationToken ct) {
     var progress = new Progress();
     using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    // The input pump can outlive this method, so it gets the token and never the source.
+    var stopping = linked.Token;
     // Console stdin can synchronously wait inside ReadAsync before returning a Task.
     // Never let that prevent the broker greeting from reaching stdout.
-    var inbound = Task.Run(() => PumpInputAsync(input, secure, progress, linked.Token), linked.Token);
-    var outbound = PumpOutputAsync(secure, output, progress, linked.Token);
+    var inbound = Task.Run(() => PumpInputAsync(input, secure, progress, stopping), stopping);
+    var outbound = PumpOutputAsync(secure, output, progress, stopping);
     try {
       var first = await Task.WhenAny(inbound, outbound).ConfigureAwait(false);
       await first.ConfigureAwait(false);

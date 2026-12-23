@@ -33,7 +33,8 @@ public sealed class BrokerTlsTests {
         X509KeyStorageFlags.UserKeySet);
       if (revokeAfterPairing) {
         var publicPath = Path.Combine(directory, "client.cer");
-        File.WriteAllBytes(publicPath, candidate.Export(X509ContentType.Cert));
+        await File.WriteAllBytesAsync(publicPath, candidate.Export(X509ContentType.Cert),
+          TestContext.Current.CancellationToken);
         identity.ApproveClient(publicPath, "wsl:archlinux");
         Assert.NotNull(identity.OriginFor(clientCertificate));
         identity.Clients.Remove(identity.Clients.Resolve(publicPath));
@@ -84,10 +85,10 @@ public sealed class BrokerTlsTests {
         using var serverSocket = await accepted;
         var serverTask = BrokerTls.AuthenticateAsync(serverSocket.GetStream(), serverCertificate,
           identity, [], deadline.Token);
+        var pinned = serverCertificate.Export(X509ContentType.Cert);
         await using var clientStream = new SslStream(client.GetStream(), false,
           (_, remote, _, _) => remote is not null &&
-                               CryptographicOperations.FixedTimeEquals(remote.Export(X509ContentType.Cert),
-                                 serverCertificate.Export(X509ContentType.Cert)));
+                               CryptographicOperations.FixedTimeEquals(remote.Export(X509ContentType.Cert), pinned));
         try {
           await clientStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {
             TargetHost = "pfw-broker",
