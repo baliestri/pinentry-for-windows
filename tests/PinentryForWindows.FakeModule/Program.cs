@@ -1,6 +1,7 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -16,6 +17,7 @@ var mode = File.Exists(modePath) ? (await File.ReadAllTextAsync(modePath).Config
 return args switch {
   ["--pfw-doctor"] => await DoctorAsync(mode).ConfigureAwait(false),
   ["--pfw-session", var protocol, var origin] => await SessionAsync(mode, protocol, origin).ConfigureAwait(false),
+  ["--linger"] => await LingerAsync().ConfigureAwait(false),
   var _ => await RecordAsync(directory, args).ConfigureAwait(false)
 };
 
@@ -57,10 +59,22 @@ static async Task<int> DoctorAsync(string mode) {
   return 0;
 }
 
+// The process that session-orphan leaves behind: it holds the inherited stdout for a while, then ends by itself.
+static async Task<int> LingerAsync() {
+  await Task.Delay(TimeSpan.FromSeconds(12)).ConfigureAwait(false);
+  return 0;
+}
+
 // Session mode: greets with the protocol and origin it received, then echoes stdin until it ends.
 static async Task<int> SessionAsync(string mode, string protocol, string origin) {
   var input = Console.OpenStandardInput();
   var output = Console.OpenStandardOutput();
+  if (string.Equals(mode, "session-orphan", StringComparison.Ordinal)) {
+    using var orphan = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["--linger"]) {
+      UseShellExecute = false
+    });
+  }
+
   await output.WriteAsync(Encoding.UTF8.GetBytes($"fake {protocol} {origin}\n")).ConfigureAwait(false);
   await output.FlushAsync().ConfigureAwait(false);
   await input.CopyToAsync(output).ConfigureAwait(false);

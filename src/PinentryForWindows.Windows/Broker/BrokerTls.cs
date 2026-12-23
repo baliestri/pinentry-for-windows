@@ -5,14 +5,18 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Contracts.Protocols;
 
 namespace PinentryForWindows.Windows.Broker;
 
 internal static class BrokerTls {
   public static async Task<AuthenticatedBrokerStream> AuthenticateAsync(Stream transport,
-    X509Certificate2 serverCertificate, BrokerIdentity identity, CancellationToken ct) {
+    X509Certificate2 serverCertificate, BrokerIdentity identity, IReadOnlyList<SslApplicationProtocol> moduleProtocols,
+    CancellationToken ct) {
     string? origin = null;
+    string? fingerprint = null;
     var clientRefused = false;
     var stream = new SslStream(transport, false, (_, certificate, _, _) =>
     {
@@ -29,6 +33,7 @@ internal static class BrokerTls {
           return false;
         }
 
+        fingerprint = BrokerIdentity.Fingerprint(publicCertificate);
         clientRefused = false;
         return true;
       }
@@ -44,21 +49,16 @@ internal static class BrokerTls {
         EnabledSslProtocols = SslProtocols.Tls13,
         AllowRenegotiation = false,
         CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
-        ApplicationProtocols = [BrokerProtocols.Pinentry]
+        ApplicationProtocols = [BrokerProtocols.Pinentry, .. moduleProtocols]
       }, ct).ConfigureAwait(false);
 
-      if (origin is null) {
+      if (origin is null ||
+          fingerprint is null) {
         throw new CodedException(ErrorCode.ClientRejectedNotPaired);
       }
 
-      // Only pinentry is served; a client that negotiated anything else talks to the wrong service.
-      var negotiated = stream.NegotiatedApplicationProtocol;
-      if (!negotiated.Protocol.IsEmpty &&
-          negotiated != BrokerProtocols.Pinentry) {
-        throw new CodedException(ErrorCode.TlsHandshakeFailed);
-      }
-
-      return new AuthenticatedBrokerStream(stream, origin);
+      return new AuthenticatedBrokerStream(stream, origin, fingerprint,
+        ServedProtocol(stream.NegotiatedApplicationProtocol, moduleProtocols));
     }
     catch (Exception error) {
       await stream.DisposeAsync().ConfigureAwait(false);
@@ -69,5 +69,18 @@ internal static class BrokerTls {
       throw new CodedException(clientRefused ? ErrorCode.ClientRejectedNotPaired : ErrorCode.TlsHandshakeFailed,
         null, error);
     }
+  }
+
+  /// <summary>Pinentry, or a client from before ALPN; otherwise only a protocol an installed module serves.</summary>
+  private static string ServedProtocol(SslApplicationProtocol negotiated,
+    IReadOnlyList<SslApplicationProtocol> moduleProtocols) {
+    if (negotiated.Protocol.IsEmpty ||
+        negotiated == BrokerProtocols.Pinentry) {
+      return KnownProtocols.PINENTRY;
+    }
+
+    return moduleProtocols.Contains(negotiated)
+      ? Encoding.UTF8.GetString(negotiated.Protocol.Span)
+      : throw new CodedException(ErrorCode.TlsHandshakeFailed);
   }
 }

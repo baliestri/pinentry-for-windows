@@ -30,6 +30,8 @@ internal static class VerboseLog {
       VerboseEvent.CacheStored => "cache entry stored",
       VerboseEvent.CacheLookupFailed => "cache lookup failed",
       VerboseEvent.CacheStoreFailed => "cache write failed",
+      VerboseEvent.ModuleSessionStarted => "module session started",
+      VerboseEvent.ModuleSessionFinished => "module session finished",
       var _ => "operation"
     };
     try { Console.Error.WriteLine("[pfw:windows] " + message); }

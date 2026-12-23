@@ -49,7 +49,7 @@ public sealed class BrokerTlsTests {
         await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port, deadline.Token);
         using var serverSocket = await accepted;
         var serverTask = BrokerTls.AuthenticateAsync(serverSocket.GetStream(), serverCertificate,
-          identity, deadline.Token);
+          identity, [], deadline.Token);
         await using var clientStream = new SslStream(client.GetStream(), false, (_, _, _, _) => true);
         _ = await Record.ExceptionAsync(() => clientStream.AuthenticateAsClientAsync(
           new SslClientAuthenticationOptions {
@@ -83,7 +83,7 @@ public sealed class BrokerTlsTests {
         await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port, deadline.Token);
         using var serverSocket = await accepted;
         var serverTask = BrokerTls.AuthenticateAsync(serverSocket.GetStream(), serverCertificate,
-          identity, deadline.Token);
+          identity, [], deadline.Token);
         await using var clientStream = new SslStream(client.GetStream(), false,
           (_, remote, _, _) => remote is not null &&
                                CryptographicOperations.FixedTimeEquals(remote.Export(X509ContentType.Cert),
