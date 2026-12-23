@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-prepare="$repo/tools/prepare-release-build.sh"
+prepare="$repo/.github/scripts/prepare-release-build.sh"
 root="$(mktemp -d)"
 trap 'rm -rf -- "$root"' EXIT
 

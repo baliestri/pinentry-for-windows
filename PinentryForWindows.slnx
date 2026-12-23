@@ -9,8 +9,13 @@
     <File Path="Directory.Build.targets" />
     <File Path="Directory.Packages.props" />
     <File Path="LICENSE.md" />
+    <File Path="mise.toml" />
     <File Path="README.md" />
     <File Path="THIRD_PARTY_NOTICES.md" />
+  </Folder>
+  <Folder Name="/Solution Items/CI/">
+    <File Path=".github/scripts/prepare-release-build.sh" />
+    <File Path=".github/scripts/test-release-version.sh" />
   </Folder>
   <Folder Name="/Source/">
     <Project Path="src/PinentryForWindows.Contracts/PinentryForWindows.Contracts.csproj" />
@@ -25,7 +30,6 @@
     <File Path="tests/scripts/Test-InstallerConfig.ps1" />
     <File Path="tests/scripts/Test-InstallerWsl.sh" />
     <File Path="tests/scripts/Test-PinentryForWindows.ps1" />
-    <File Path="tests/scripts/Test-ReleaseVersion.sh" />
     <File Path="tests/Shared/FakeModule.targets" />
     <Project Path="tests/PinentryForWindows.FakeModule/PinentryForWindows.FakeModule.csproj" />
     <Project Path="tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj" />
