@@ -6,6 +6,8 @@ using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Contracts.Modules;
 using PinentryForWindows.Module.Tunnel;
+using PinentryForWindows.Module.Tunnel.Commands;
+using PinentryForWindows.Module.Tunnel.Config;
 
 if (!OperatingSystem.IsWindows() &&
     !OperatingSystem.IsLinux()) {
@@ -30,6 +32,7 @@ try {
 
   var registry = new CommandRegistry(ProductInfo.FromAssembly(typeof(TunnelTargets).Assembly, "pfw tunnel",
     "Forward gpg-agent and SSH keys from WSL2 to Windows"));
+  foreach (var command in TargetCommands.Create(TunnelConfigStore.Default)) registry.Add(command);
   return await registry.RunAsync(args, stop.Token).ConfigureAwait(false);
 }
 catch (OperationCanceledException) {
