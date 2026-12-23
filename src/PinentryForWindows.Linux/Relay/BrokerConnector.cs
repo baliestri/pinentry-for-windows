@@ -2,6 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using System.Diagnostics;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
@@ -12,7 +13,7 @@ using PinentryForWindows.Linux.Transport;
 
 namespace PinentryForWindows.Linux.Relay;
 
-/// <summary>Opens the authenticated connection to the broker for the pinentry relay.</summary>
+/// <summary>Opens the authenticated connection to the broker for one protocol.</summary>
 [SupportedOSPlatform("linux")]
 internal static class BrokerConnector {
   private const int PORT = 44986;
@@ -21,7 +22,7 @@ internal static class BrokerConnector {
   private readonly static TimeSpan _handshakeTimeout = TimeSpan.FromSeconds(10);
 
   public static async Task<Stream> ConnectAsync(RelayIdentity identity, X509Certificate2 clientCertificate,
-    CancellationToken ct) {
+    SslApplicationProtocol protocol, CancellationToken ct) {
     VerboseLog.Write(VerboseEvent.VsockConnecting);
     var socket = await ConnectSocketAsync(ct).ConfigureAwait(false);
     VerboseLog.Write(VerboseEvent.VsockConnected);
@@ -30,7 +31,7 @@ internal static class BrokerConnector {
     using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
     handshake.CancelAfter(_handshakeTimeout);
     try {
-      var secure = await RelayTls.AuthenticateAsync(network, identity, clientCertificate, handshake.Token)
+      var secure = await RelayTls.AuthenticateAsync(network, identity, clientCertificate, protocol, handshake.Token)
         .ConfigureAwait(false);
       VerboseLog.Write(VerboseEvent.TlsAuthenticated);
       return new OwnedTransportStream(secure, socket);

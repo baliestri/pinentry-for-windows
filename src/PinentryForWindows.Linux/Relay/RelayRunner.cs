@@ -15,7 +15,8 @@ internal static class RelayRunner {
     using var clientCertificate = identity.LoadClientCertificate();
     VerboseLog.Write(VerboseEvent.IdentityLoaded);
 
-    var broker = await BrokerConnector.ConnectAsync(identity, clientCertificate, ct).ConfigureAwait(false);
+    var broker = await BrokerConnector.ConnectAsync(identity, clientCertificate, RelayTls.PinentryProtocol, ct)
+      .ConfigureAwait(false);
     var session = new BrokerSessionStream(broker);
     await using var sessionScope = session.ConfigureAwait(false);
     try {

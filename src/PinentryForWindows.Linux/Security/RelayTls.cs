@@ -14,12 +14,13 @@ namespace PinentryForWindows.Linux.Security;
 [SupportedOSPlatform("linux")]
 internal static class RelayTls {
   /// <summary>
-  ///   The only protocol this pfw offers. A broker from before ALPN negotiates none and still serves pinentry.
+  ///   The pinentry protocol. A broker from before ALPN negotiates none and still serves pinentry; module channels
+  ///   require the broker to negotiate exactly the protocol asked for.
   /// </summary>
   public readonly static SslApplicationProtocol PinentryProtocol = new(KnownProtocols.PINENTRY);
 
   public static async Task<SslStream> AuthenticateAsync(Stream transport, RelayIdentity identity,
-    X509Certificate2 clientCertificate, CancellationToken ct) {
+    X509Certificate2 clientCertificate, SslApplicationProtocol protocol, CancellationToken ct) {
     var pinRejected = false;
     var stream = new SslStream(transport, false, (_, certificate, _, _) =>
     {
@@ -38,8 +39,15 @@ internal static class RelayTls {
         EnabledSslProtocols = SslProtocols.Tls13,
         AllowRenegotiation = false,
         CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
-        ApplicationProtocols = [PinentryProtocol]
+        ApplicationProtocols = [protocol]
       }, ct).ConfigureAwait(false);
+
+      // Only pinentry predates ALPN: a module channel the broker did not negotiate would reach the wrong service.
+      if (protocol != PinentryProtocol &&
+          stream.NegotiatedApplicationProtocol != protocol) {
+        throw new CodedException(ErrorCode.TlsHandshakeFailed);
+      }
+
       return stream;
     }
     catch (Exception error) {

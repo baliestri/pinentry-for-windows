@@ -46,6 +46,8 @@ internal sealed class FakeModuleRoot : IDisposable {
         ]
         : capabilities);
 
+  [SuppressMessage("ReSharper", "UnusedMethodReturnValue.Global",
+    Justification = "Linked into several test projects; process tests read files from the returned directory.")]
   public string Install(ModuleManifest manifest, string? directoryName = null, string? mode = null)
     => InstallInto(Root, manifest, directoryName, mode);
 
@@ -68,6 +70,8 @@ internal sealed class FakeModuleRoot : IDisposable {
     return directory;
   }
 
+  [SuppressMessage("ReSharper", "UnusedMember.Global",
+    Justification = "Linked into several test projects; only the ones that run pfw-fake read what it received.")]
   public static string Received(string directory)
     => File.ReadAllText(Path.Combine(directory, "received.txt"));
 }
