@@ -77,8 +77,8 @@ Run from any directory in PowerShell 7:
 irm 'https://exec.baliestri.dev/pfw-setup.ps1' | iex
 ```
 
-The shortcut URLs currently return HTTP 302 to the raw scripts on `develop`; the commands stay the same when the
-shortcuts later point to `main`. `irm` follows that redirect automatically.
+The shortcut URLs redirect to the scripts on `main`, which match the latest release. `irm` follows the redirect
+automatically.
 
 The installer chooses `pfw-windows-x86_64.exe` or `pfw-windows-aarch64.exe`, verifies its release SHA-256 checksum, configures the
 **Windows**
