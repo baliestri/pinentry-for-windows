@@ -62,7 +62,7 @@ try {
       }
 
       foreach ($command in @('SETTIMEOUT 120', 'SETTITLE Client%20supplied%20title',
-          'SETDESC Latency measurement: please press Cancel')) {
+      'SETDESC Latency measurement: please press Cancel')) {
         $process.StandardInput.WriteLine($command)
         $reply = $process.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(10)).GetAwaiter().GetResult()
         if ($reply -notmatch '^OK\b') {
@@ -97,8 +97,8 @@ try {
   }
 
   $values = @(Get-Content -LiteralPath $logPath | ForEach-Object {
-      [double]::Parse($_, [System.Globalization.CultureInfo]::InvariantCulture)
-    })
+    [double]::Parse($_, [System.Globalization.CultureInfo]::InvariantCulture)
+  })
   $warm = @($values | Select-Object -Skip 1 | Sort-Object)
   $median = Get-Median -Sorted $warm
   $p95 = $warm[[int][Math]::Ceiling($warm.Count * 0.95) - 1]
@@ -108,16 +108,16 @@ try {
   Write-Host "Warm p95: $($p95.ToString('F2') ) ms ($( $warm.Count ) samples)"
 
   $resources = @(Get-Content -LiteralPath $helperPath | ForEach-Object {
-      $columns = $_.Split(',')
-      if ($columns.Length -ne 3) {
-        throw 'Invalid helper resource sample.'
-      }
-      [pscustomobject]@{
-        AllocatedKiB   = [double]::Parse($columns[0], [System.Globalization.CultureInfo]::InvariantCulture) / 1KB
-        PeakWorkingMiB = [double]::Parse($columns[1], [System.Globalization.CultureInfo]::InvariantCulture) / 1MB
-        PrivateMiB     = [double]::Parse($columns[2], [System.Globalization.CultureInfo]::InvariantCulture) / 1MB
-      }
-    })
+    $columns = $_.Split(',')
+    if ($columns.Length -ne 3) {
+      throw 'Invalid helper resource sample.'
+    }
+    [pscustomobject]@{
+      AllocatedKiB = [double]::Parse($columns[0], [System.Globalization.CultureInfo]::InvariantCulture) / 1KB
+      PeakWorkingMiB = [double]::Parse($columns[1], [System.Globalization.CultureInfo]::InvariantCulture) / 1MB
+      PrivateMiB = [double]::Parse($columns[2], [System.Globalization.CultureInfo]::InvariantCulture) / 1MB
+    }
+  })
   $allocated = @($resources | Select-Object -Skip 1 | ForEach-Object AllocatedKiB | Sort-Object)
   $working = @($resources | Select-Object -Skip 1 | ForEach-Object PeakWorkingMiB | Sort-Object)
   $private = @($resources | Select-Object -Skip 1 | ForEach-Object PrivateMiB | Sort-Object)

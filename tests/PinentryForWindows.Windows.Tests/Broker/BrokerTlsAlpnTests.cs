@@ -27,7 +27,7 @@ public sealed class BrokerTlsAlpnTests {
       await using var serverScope = serverStream;
       await using var clientScope = clientStream;
 
-      var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity,
+      var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity, [],
         TestContext.Current.CancellationToken);
       var clientTask = AuthenticateClientAsync(clientStream, clientCert, null, TestContext.Current.CancellationToken);
 
@@ -35,6 +35,7 @@ public sealed class BrokerTlsAlpnTests {
       await using var clientTls = await clientTask;
 
       Assert.StartsWith("wsl:archlinux#", authenticated.Origin);
+      Assert.Equal(KnownProtocols.PINENTRY, authenticated.Protocol);
     }
     finally { Directory.Delete(directory, true); }
   }
@@ -52,7 +53,7 @@ public sealed class BrokerTlsAlpnTests {
       await using var serverScope = serverStream;
       await using var clientScope = clientStream;
 
-      var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity,
+      var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity, [],
         TestContext.Current.CancellationToken);
       var clientTask = AuthenticateClientAsync(clientStream, clientCert, BrokerProtocols.Pinentry,
         TestContext.Current.CancellationToken);
@@ -62,6 +63,36 @@ public sealed class BrokerTlsAlpnTests {
 
       Assert.Equal(BrokerProtocols.Pinentry, clientTls.NegotiatedApplicationProtocol);
       Assert.StartsWith("wsl:archlinux#", authenticated.Origin);
+      Assert.Equal(KnownProtocols.PINENTRY, authenticated.Protocol);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Module_protocol_is_negotiated_when_a_module_serves_it() {
+    var directory = TestDirectory();
+    try {
+      var identity = new BrokerIdentity(directory);
+      using var serverCert = identity.GetOrCreateServerCertificate();
+      using var clientCert = CreateClientCertificate(directory, "client.cer", out var clientPublicPath);
+      identity.ApproveClient(clientPublicPath, "wsl:archlinux");
+      var protocol = new SslApplicationProtocol("pfw-fake/1");
+
+      var (serverStream, clientStream) = await CreateLoopbackPairAsync(TestContext.Current.CancellationToken);
+      await using var serverScope = serverStream;
+      await using var clientScope = clientStream;
+
+      var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity, [protocol],
+        TestContext.Current.CancellationToken);
+      var clientTask = AuthenticateClientAsync(clientStream, clientCert, protocol,
+        TestContext.Current.CancellationToken);
+
+      await using var authenticated = await serverTask;
+      await using var clientTls = await clientTask;
+
+      Assert.Equal("pfw-fake/1", authenticated.Protocol);
+      Assert.Equal("wsl:archlinux", authenticated.OriginLabel);
+      Assert.Equal(BrokerIdentity.Fingerprint(clientCert), authenticated.Fingerprint);
     }
     finally { Directory.Delete(directory, true); }
   }
@@ -82,7 +113,7 @@ public sealed class BrokerTlsAlpnTests {
       await using var serverScope = serverStream;
       await using var clientScope = clientStream;
 
-      var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity,
+      var serverTask = BrokerTls.AuthenticateAsync(serverStream, serverCert, identity, [],
         TestContext.Current.CancellationToken);
       var clientTask = AuthenticateClientAsync(clientStream, clientCert, new SslApplicationProtocol(protocol),
         TestContext.Current.CancellationToken);
@@ -134,7 +165,7 @@ public sealed class BrokerTlsAlpnTests {
     }
   }
 
-  private static X509Certificate2 CreateClientCertificate(string directory, string fileName, out string publicPath) {
+  internal static X509Certificate2 CreateClientCertificate(string directory, string fileName, out string publicPath) {
     using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     var request = new CertificateRequest("CN=pfw-test-client", key, HashAlgorithmName.SHA256);
     request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));

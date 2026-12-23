@@ -7,9 +7,11 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.Win32;
 using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Contracts.Protocols;
 using PinentryForWindows.Core.Abstractions;
 using PinentryForWindows.Core.Protocol;
 using PinentryForWindows.Windows.Diagnostics;
+using PinentryForWindows.Windows.ModuleChannels;
 using PinentryForWindows.Windows.Ui;
 
 namespace PinentryForWindows.Windows.Broker;
@@ -19,7 +21,8 @@ internal sealed class BrokerHost(
   IPinentryUi ui,
   IPinentryCache cache,
   string productVersion,
-  BrokerErrorLog? errorLog = null
+  BrokerErrorLog? errorLog = null,
+  ModuleChannelRouter? modules = null
 ) {
   private const int MAX_SESSIONS = 8;
   private readonly static TimeSpan _pollInterval = TimeSpan.FromSeconds(2);
@@ -170,7 +173,7 @@ internal sealed class BrokerHost(
 
       try {
         var authenticated = await BrokerTls.AuthenticateAsync(network, serverCertificate, identity,
-          deadline.Token).ConfigureAwait(false);
+          modules?.OfferedProtocols() ?? [], deadline.Token).ConfigureAwait(false);
         await using var authenticatedScope = authenticated.ConfigureAwait(false);
         handshaking = false;
         VerboseLog.Write(VerboseEvent.BrokerPeerAuthenticated);
@@ -188,8 +191,21 @@ internal sealed class BrokerHost(
   }
 
   private Task RunChannelAsync(AuthenticatedBrokerStream authenticated, CancellationToken ct)
-    => PinentryProtocol.RunAsync(authenticated.Stream, authenticated.Origin, true,
-      new OriginLabelUi(ui, authenticated.Origin), cache, ct, productVersion);
+    => string.Equals(authenticated.Protocol, KnownProtocols.PINENTRY, StringComparison.Ordinal)
+      ? PinentryProtocol.RunAsync(authenticated.Stream, authenticated.Origin, true,
+        new OriginLabelUi(ui, authenticated.Origin), cache, ct, productVersion)
+      : RunModuleChannelAsync(authenticated, ct);
+
+  private async Task RunModuleChannelAsync(AuthenticatedBrokerStream authenticated, CancellationToken ct) {
+    if (modules is null) {
+      throw new CodedException(ErrorCode.ModuleNotFound);
+    }
+
+    VerboseLog.Write(VerboseEvent.ModuleSessionStarted);
+    await modules.RunAsync(authenticated.Stream, authenticated.Protocol, authenticated.OriginLabel,
+      authenticated.Fingerprint, ct).ConfigureAwait(false);
+    VerboseLog.Write(VerboseEvent.ModuleSessionFinished);
+  }
 
   // The peer only ever sees the connection close; the reason stays on this side.
   private void ReportSessionError(ErrorCode code) {

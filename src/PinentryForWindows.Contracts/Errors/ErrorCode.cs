@@ -52,6 +52,7 @@ public enum ErrorCode {
   BrokerSessionFailed = 406,
   AutostartEntryInvalid = 407,
   ClientRejectedNoSshAccess = 408,
+  ClientRejectedNoGrant = 409,
 
   // 5xx: GnuPG, gpg-agent and ssh-agent
   GpgConfNotFound = 501,
@@ -71,6 +72,15 @@ public enum ErrorCode {
   PromptHelperFailed = 602,
   PassphraseTooLong = 603,
   HelloCacheUnavailable = 604,
+
+  // 7xx: modules
+  ModuleManifestInvalid = 701,
+  ModuleContractIncompatible = 702,
+  ModuleNotFound = 703,
+  ModuleDownloadFailed = 704,
+  ModuleVerificationFailed = 705,
+  ModuleExternallyManaged = 706,
+  ModuleTimedOut = 707,
 
   // 9xx: general
   Unexpected = 900,

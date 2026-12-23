@@ -16,7 +16,8 @@ if (args is ["--ui-helper", var _, var _]) {
   return await UiHelper.RunAsync(args[1], args[2]).ConfigureAwait(false);
 }
 
-using var stop = new CancellationTokenSource();
+// Lives as long as the process: Ctrl+C can still arrive while Main returns, when a disposed source would throw.
+var stop = new CancellationTokenSource();
 var product = ProductInfo.FromAssembly(typeof(PinentryPaths).Assembly, "pfw",
   "Native GnuPG pinentry for Windows and WSL2");
 Console.CancelKeyPress += (_, e) =>

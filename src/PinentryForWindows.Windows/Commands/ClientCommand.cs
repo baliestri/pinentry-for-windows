@@ -39,7 +39,8 @@ internal sealed class ClientCommand : ICliCommand {
     ]);
   }
 
-  public Task<int> RunAsync(string[] args, CancellationToken ct) => Task.FromResult(Run(args));
+  public Task<int> RunAsync(string[] args, CancellationToken ct)
+    => Task.FromResult(Run(args));
 
   private static int Run(string[] args) {
     if (!TryExtractOptions(args, out var brokerDir, out var assumeYes, out var positional)) {

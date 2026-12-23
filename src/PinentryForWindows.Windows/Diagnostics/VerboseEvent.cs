@@ -20,5 +20,7 @@ internal enum VerboseEvent {
   CacheInvalid,
   CacheStored,
   CacheLookupFailed,
-  CacheStoreFailed
+  CacheStoreFailed,
+  ModuleSessionStarted,
+  ModuleSessionFinished
 }

@@ -1,0 +1,26 @@
+<Project>
+  <!--
+    Builds the stand-in module and copies its output to fake-module/ next to the tests. FakeModuleRoot copies it again
+    into a temporary module root for each test.
+  -->
+  <ItemGroup>
+    <ProjectReference
+      Include="$(MSBuildThisFileDirectory)../PinentryForWindows.FakeModule/PinentryForWindows.FakeModule.csproj"
+      ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <Target Name="CopyFakeModule" AfterTargets="Build">
+    <MSBuild
+      Projects="$(MSBuildThisFileDirectory)../PinentryForWindows.FakeModule/PinentryForWindows.FakeModule.csproj"
+      Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_FakeModuleAssembly" />
+    </MSBuild>
+    <PropertyGroup>
+      <_FakeModuleDirectory>@(_FakeModuleAssembly->'%(RootDir)%(Directory)')</_FakeModuleDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <_FakeModuleFile Include="$(_FakeModuleDirectory)*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_FakeModuleFile)" DestinationFolder="$(OutDir)fake-module" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

@@ -17,3 +17,7 @@ WEBAUTHN_CRED_PROTECT_EXTENSION_IN
 GetForegroundWindow
 GetStdHandle
 SetHandleInformation
+WinVerifyTrust
+WINTRUST_ACTION_GENERIC_VERIFY_V2
+WTHelperProvDataFromStateData
+TRUST_E_NOSIGNATURE

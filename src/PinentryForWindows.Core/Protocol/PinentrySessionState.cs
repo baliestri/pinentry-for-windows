@@ -25,21 +25,19 @@ public sealed partial class PinentrySessionState(
   public Encoding? TextFallbackEncoding { get; } = textFallbackEncoding;
 
   public string Title { get; set; } = string.Empty;
-  public string Description { get; set; } = string.Empty;
+  public string Description { get; private set; } = string.Empty;
   public string PromptLabel { get; set; } = string.Empty;
   public string Error { get; set; } = string.Empty;
   public string OkLabel { get; set; } = string.Empty;
   public string CancelLabel { get; set; } = string.Empty;
-  public string NotOkLabel { get; set; } = string.Empty;
   public string RepeatDescription { get; set; } = string.Empty;
-  public string RepeatError { get; set; } = string.Empty;
-  public string CacheUser { get; set; } = string.Empty;
+  private string CacheUser { get; set; } = string.Empty;
   public string? KeyGrip { get; private set; }
 
   /// <summary>Key whose passphrase the previous GETPIN of this session answered from the cache.</summary>
   public string? LastCachedGrip { get; set; }
 
-  public bool CardOrToken => _cardDescription || _keyInfoCleared;
+  private bool CardOrToken => _cardDescription || _keyInfoCleared;
   public bool AllowExternalCache { get; set; }
   public bool Repeat { get; set; }
   public int TimeoutSeconds { get; set; }
@@ -90,9 +88,7 @@ public sealed partial class PinentrySessionState(
     Error = string.Empty;
     OkLabel = "OK";
     CancelLabel = "Cancel";
-    NotOkLabel = "Do not do this";
     RepeatDescription = "Please re-enter your passphrase:";
-    RepeatError = "Passphrases do not match. Please try again.";
     CacheUser = string.Empty;
     KeyGrip = null;
     LastCachedGrip = null;

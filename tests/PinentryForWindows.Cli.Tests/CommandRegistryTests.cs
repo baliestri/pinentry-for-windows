@@ -107,7 +107,8 @@ public sealed class CommandRegistryTests {
     public string Summary => "summary of " + name;
     public CommandGroup Group => group;
 
-    public void WriteHelp(IAnsiConsole console) => HelpWritten = true;
+    public void WriteHelp(IAnsiConsole console)
+      => HelpWritten = true;
 
     public Task<int> RunAsync(string[] args, CancellationToken ct) {
       Received = args;

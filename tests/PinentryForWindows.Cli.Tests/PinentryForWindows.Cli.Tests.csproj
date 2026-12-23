@@ -18,4 +18,11 @@
   <ItemGroup>
     <ProjectReference Include="../../src/PinentryForWindows.Cli/PinentryForWindows.Cli.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/ErrorAssert.cs" LinkBase="Shared" />
+    <Compile Include="../Shared/FakeModuleRoot.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <Import Project="../Shared/FakeModule.targets" />
 </Project>

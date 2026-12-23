@@ -16,7 +16,8 @@ internal sealed class StandardIoDuplexStream(Stream input, Stream output) : Stre
   public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
     => input.ReadAsync(buffer, ct);
 
-  public override void Write(byte[] buffer, int offset, int count) => output.Write(buffer, offset, count);
+  public override void Write(byte[] buffer, int offset, int count)
+    => output.Write(buffer, offset, count);
 
   public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
     => output.WriteAsync(buffer, ct);

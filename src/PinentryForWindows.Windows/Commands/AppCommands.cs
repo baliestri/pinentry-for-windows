@@ -2,6 +2,8 @@
 // See the LICENSE file in the repository root for full license text.
 
 using PinentryForWindows.Cli.Commands;
+using PinentryForWindows.Cli.Modules;
+using PinentryForWindows.Windows.Modules;
 
 namespace PinentryForWindows.Windows.Commands;
 
@@ -15,7 +17,10 @@ internal static class AppCommands {
     => new CommandRegistry(product, output, error)
       .Add(new DoctorCommand(product))
       .Add(new ConfigureCommand())
+      .Add(new ModuleCommand(product, WindowsModules.CreateCatalog(), WindowsModules.CreateInstaller))
       .Add(new CacheCommand())
       .Add(new BrokerCommand(product))
-      .Add(new ClientCommand());
+      .Add(new ClientCommand())
+      .UseFallback(new ModuleDispatcher(WindowsModules.CreateCatalog(), WindowsModules.CorePath,
+        ChildProcessGate.Start));
 }

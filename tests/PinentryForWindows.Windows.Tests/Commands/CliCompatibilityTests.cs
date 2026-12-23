@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Microsoft.Win32;
 using PinentryForWindows.Cli.Commands;
+using PinentryForWindows.Tests.Shared;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
 using PinentryForWindows.Windows.Commands;
@@ -140,7 +141,7 @@ public sealed class CliCompatibilityTests {
       output, new StringWriter());
 
     Assert.Equal(0, await registry.RunAsync(["--help"], TestContext.Current.CancellationToken));
-    Assert.Equal(new[] { "doctor", "configure", "cache", "broker", "client" },
+    Assert.Equal(new[] { "doctor", "configure", "module", "cache", "broker", "client" },
       registry.Commands.Select(static command => command.Name), StringComparer.Ordinal);
     var help = output.ToString();
     Assert.StartsWith("Pinentry for Windows v3.0.0 (abc1234 2026-12-18, zlib/libpng License)", help,
@@ -191,6 +192,54 @@ public sealed class CliCompatibilityTests {
       using var other = await cache.ReadAsync("wsl:archlinux", GRIP, CancellationToken.None);
       Assert.NotNull(other);
       Assert.True(other.Expose().SequenceEqual("wsl"u8));
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Installed_module_runs_as_a_pfw_command() {
+    var directory = TestDirectory();
+    try {
+      var module = FakeModuleRoot.InstallInto(Path.Combine(directory, "modules"), FakeModuleRoot.Manifest());
+
+      var result = await RunAsync(directory, "fake", "--no-color", "exit=4");
+
+      Assert.Equal(4, result.ExitCode);
+      var received = FakeModuleRoot.Received(module);
+      Assert.Contains("args=exit=4\n", received, StringComparison.Ordinal);
+      Assert.Contains("PFW_COLOR=never\n", received, StringComparison.Ordinal);
+      Assert.Contains("pfw.exe\n", received, StringComparison.OrdinalIgnoreCase);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Module_list_shows_modules_of_the_data_directory() {
+    var directory = TestDirectory();
+    try {
+      FakeModuleRoot.InstallInto(Path.Combine(directory, "modules"), FakeModuleRoot.Manifest());
+
+      var result = await RunAsync(directory, "module", "list", "--no-color");
+
+      Assert.Equal(0, result.ExitCode);
+      Assert.Contains("fake", result.StdOut, StringComparison.Ordinal);
+      Assert.Contains("managed", result.StdOut, StringComparison.Ordinal);
+    }
+    finally { Directory.Delete(directory, true); }
+  }
+
+  [Fact]
+  public async Task Doctor_shows_the_report_of_an_installed_module() {
+    var directory = TestDirectory();
+    try {
+      FakeModuleRoot.InstallInto(Path.Combine(directory, "modules"), FakeModuleRoot.Manifest());
+
+      var result = await RunAsync(directory, "doctor", "--no-color");
+
+      Assert.Contains("MODULES", result.StdOut, StringComparison.Ordinal);
+      Assert.Contains("MODULE FAKE", result.StdOut, StringComparison.Ordinal);
+      Assert.Contains("fake agent", result.StdOut, StringComparison.Ordinal);
+      Assert.Contains("PFW503", result.StdOut, StringComparison.Ordinal);
     }
     finally { Directory.Delete(directory, true); }
   }

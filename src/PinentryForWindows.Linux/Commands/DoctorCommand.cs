@@ -41,6 +41,6 @@ internal sealed class DoctorCommand(ProductInfo product) : ICliCommand {
           return 2;
       }
 
-    return await RelayDiagnostics.RunAsync(product, relayDir, fix, assumeYes, ct).ConfigureAwait(false);
+    return await RelayDiagnostics.CreateRegistry(product, relayDir).RunAsync(fix, assumeYes, ct).ConfigureAwait(false);
   }
 }

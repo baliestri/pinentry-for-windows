@@ -51,9 +51,9 @@ public sealed class WindowsPrfCacheTests {
       var cache = new WindowsPrfCache(directory, new FakePrf());
       await cache.WriteAsync("windows", GRIP, "dummy"u8.ToArray(), CancellationToken.None);
       var entry = Directory.EnumerateFiles(Path.Combine(directory, "entries"), "*.bin").Single();
-      var bytes = File.ReadAllBytes(entry);
+      var bytes = await File.ReadAllBytesAsync(entry, TestContext.Current.CancellationToken);
       bytes[^1] ^= 1;
-      File.WriteAllBytes(entry, bytes);
+      await File.WriteAllBytesAsync(entry, bytes, TestContext.Current.CancellationToken);
 
       Assert.Null(await cache.ReadAsync("windows", GRIP, CancellationToken.None));
     }

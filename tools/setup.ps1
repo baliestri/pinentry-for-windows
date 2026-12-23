@@ -365,8 +365,8 @@ function Get-LineWithoutPinentryProgram {
   param([AllowEmptyCollection()][string[]]$Lines = @())
 
   return @($Lines | Where-Object {
-      $_ -notmatch $PinentryProgramPattern -and -not $_.StartsWith($PreviousPinentryProgramPrefix)
-    })
+    $_ -notmatch $PinentryProgramPattern -and -not $_.StartsWith($PreviousPinentryProgramPrefix)
+  })
 }
 
 function Test-LineArraysEqual {
@@ -648,11 +648,11 @@ function Get-BrokerAutostartValue {
 
   $property = $entry.PSObject.Properties[$BrokerRunName]
   return $( if ($null -ne $property) {
-      $property.Value
-    }
-    else {
-      $null
-    } )
+    $property.Value
+  }
+  else {
+    $null
+  } )
 }
 
 function Get-OwnedBrokerStartup {
@@ -661,7 +661,7 @@ function Get-OwnedBrokerStartup {
     [AllowEmptyCollection()][string[]]$InstalledPaths = @()
   )
 
-  if ([string]::IsNullOrWhiteSpace($Value)) {
+  if ( [string]::IsNullOrWhiteSpace($Value)) {
     return $null
   }
 
@@ -682,9 +682,9 @@ function Get-OwnedBrokerStartup {
     }
 
     return [pscustomobject]@{
-      ExecutablePath  = $path
+      ExecutablePath = $path
       BrokerDirectory = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($directory))
-      Value           = $Value
+      Value = $Value
     }
   }
 
@@ -721,17 +721,17 @@ function Test-CacheMaterial {
 
   $cache = Join-Path $Directory 'cache'
   return (Test-Path -LiteralPath (Join-Path $cache 'hello.cred')) -or
-  ((Test-Path -LiteralPath (Join-Path $cache 'entries')) -and
-  @(Get-ChildItem -LiteralPath (Join-Path $cache 'entries') -Filter '*.bin' -File).Count -gt 0)
+    ((Test-Path -LiteralPath (Join-Path $cache 'entries')) -and
+      @(Get-ChildItem -LiteralPath (Join-Path $cache 'entries') -Filter '*.bin' -File).Count -gt 0)
 }
 
 function Test-BrokerMaterial {
   param([Parameter(Mandatory = $true)][string]$Directory)
 
   return (Test-Path -LiteralPath (Join-Path $Directory 'broker.key.dpapi')) -or
-  (Test-Path -LiteralPath (Join-Path $Directory 'broker.cer')) -or
-  ((Test-Path -LiteralPath (Join-Path $Directory 'clients')) -and
-  @(Get-ChildItem -LiteralPath (Join-Path $Directory 'clients') -Filter '*.origin' -File).Count -gt 0)
+    (Test-Path -LiteralPath (Join-Path $Directory 'broker.cer')) -or
+    ((Test-Path -LiteralPath (Join-Path $Directory 'clients')) -and
+      @(Get-ChildItem -LiteralPath (Join-Path $Directory 'clients') -Filter '*.origin' -File).Count -gt 0)
 }
 
 function Restart-GpgAgent {

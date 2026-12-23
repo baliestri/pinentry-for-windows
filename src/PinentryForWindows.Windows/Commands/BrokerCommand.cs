@@ -7,6 +7,8 @@ using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
 using PinentryForWindows.Windows.Diagnostics;
+using PinentryForWindows.Windows.ModuleChannels;
+using PinentryForWindows.Windows.Modules;
 using PinentryForWindows.Windows.Ui;
 using Spectre.Console;
 using static PinentryForWindows.Cli.Terminal.CliTheme;
@@ -155,8 +157,11 @@ internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
   private async Task<int> RunHostAsync(string directory, CancellationToken ct) {
     VerboseLog.Write(VerboseEvent.BrokerStarted);
     var errorLog = new BrokerErrorLog(directory);
-    var host = new BrokerHost(new BrokerIdentity(directory), new UiCoordinator(ReportAndLog),
-      PinentryPaths.CreateCache(ReportAndLog), product.Version, errorLog);
+    var identity = new BrokerIdentity(directory);
+    var host = new BrokerHost(identity, new UiCoordinator(ReportAndLog),
+      PinentryPaths.CreateCache(ReportAndLog), product.Version, errorLog,
+      new ModuleChannelRouter(WindowsModules.CreateCatalog(), identity.Clients,
+        new ModuleSessionHost(ChildProcessGate.Start, WindowsModules.CorePath, ModuleSessionHost.DefaultExitTimeout)));
     try { await host.RunAsync(ct).ConfigureAwait(false); }
     catch (Exception error) when (error is not OperationCanceledException) {
       errorLog.Write(ErrorReporter.Classify(error));

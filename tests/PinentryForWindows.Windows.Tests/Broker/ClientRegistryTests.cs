@@ -159,7 +159,8 @@ public sealed class ClientRegistryTests : IDisposable {
   public void Missing_directory_lists_nothing()
     => Assert.Empty(new ClientRegistry(Path.Combine(_directory, "absent")).List());
 
-  private string Pair(string origin) => Pair(origin, out var _);
+  private string Pair(string origin)
+    => Pair(origin, out var _);
 
   private string Pair(string origin, out string certificatePath) {
     Directory.CreateDirectory(_directory);

@@ -17,9 +17,12 @@
 
   <ItemGroup>
     <Compile Include="../Shared/ErrorAssert.cs" LinkBase="Shared" />
+    <Compile Include="../Shared/FakeModuleRoot.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../../src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj" />
   </ItemGroup>
+
+  <Import Project="../Shared/FakeModule.targets" />
 </Project>

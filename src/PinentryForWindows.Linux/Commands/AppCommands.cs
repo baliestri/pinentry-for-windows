@@ -1,8 +1,11 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using PinentryForWindows.Cli.Commands;
+using PinentryForWindows.Cli.Modules;
+using PinentryForWindows.Linux.Modules;
 
 namespace PinentryForWindows.Linux.Commands;
 
@@ -14,5 +17,7 @@ internal static class AppCommands {
     => new CommandRegistry(product, output, error)
       .Add(new DoctorCommand(product))
       .Add(new ConfigureCommand())
-      .Add(new IdentityCommand());
+      .Add(new ModuleCommand(product, LinuxModules.CreateCatalog(), LinuxModules.CreateInstaller))
+      .Add(new IdentityCommand())
+      .UseFallback(new ModuleDispatcher(LinuxModules.CreateCatalog(), LinuxModules.CorePath, Process.Start));
 }

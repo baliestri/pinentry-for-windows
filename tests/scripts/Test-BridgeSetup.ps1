@@ -30,13 +30,13 @@ $oldBindir = $env:PFW_TEST_BINDIR
 try {
   New-Item -ItemType Directory -Path $tools, $bindir -Force | Out-Null
   [System.IO.File]::WriteAllLines((Join-Path $tools 'gpgconf.cmd'), @(
-      '@echo off'
-      'if "%1" == "--list-dirs" if "%2" == "bindir" ('
-      '  echo %PFW_TEST_BINDIR%'
-      '  exit /b 0'
-      ')'
-      'exit /b 2'
-    ))
+    '@echo off'
+    'if "%1" == "--list-dirs" if "%2" == "bindir" ('
+    '  echo %PFW_TEST_BINDIR%'
+    '  exit /b 0'
+    ')'
+    'exit /b 2'
+  ))
 
   $env:PATH = "$tools;$oldPath"
   $env:LOCALAPPDATA = $root
@@ -97,7 +97,7 @@ try {
   }
   Write-Host 'Streamed bridge bootstrap decoded gpgconf bindir and failed closed: PASS'
 
-  if ([string]::IsNullOrWhiteSpace($PfwExecutable)) {
+  if ( [string]::IsNullOrWhiteSpace($PfwExecutable)) {
     $PfwExecutable = @('Release', 'Debug') |
       ForEach-Object {
         Join-Path -Path $repo -ChildPath 'src/PinentryForWindows.Windows/bin' `
@@ -114,38 +114,40 @@ try {
 
   $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
   try {
-    $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
-      'CN=pfw-bridge-test', $key, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
-    $certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-1), [DateTimeOffset]::UtcNow.AddDays(1))
-    try {
-      $clientCertificate = Join-Path $root 'client.cer'
-      [System.IO.File]::WriteAllBytes($clientCertificate,
-        $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
-    }
-    finally {
-      $certificate.Dispose()
-    }
+  $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
+  'CN=pfw-bridge-test', $key, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+  $certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-1), [DateTimeOffset]::UtcNow.AddDays(1))
+  try {
+  $clientCertificate = Join-Path $root 'client.cer'
+  [System.IO.File]::WriteAllBytes($clientCertificate,
+  $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
   }
   finally {
-    $key.Dispose()
+  $certificate.Dispose()
+  }
+  }
+  finally {
+  $key.Dispose()
   }
 
   & ([scriptblock]::Create($source)) -ExecutablePath $PfwExecutable -BrokerDirectory $broker `
     -Distribution pfw-bridge-test -RelayCertificatePath $clientCertificate -NoAutostart | Out-Null
 
   $listed = @(& $PfwExecutable client list --broker-dir $broker)
-  if ($LASTEXITCODE -ne 0 -or @($listed | Where-Object { $_ -like 'wsl:pfw-bridge-test  *' }).Count -ne 1) {
-    throw "client list did not show the disposable pairing: $( $listed -join ' | ' )"
+  if ($LASTEXITCODE -ne 0 -or @($listed | Where-Object {
+  $_ -like 'wsl:pfw-bridge-test  *'
+  }).Count -ne 1) {
+  throw "client list did not show the disposable pairing: $( $listed -join ' | ' )"
   }
 
-  $removed = @(& $PfwExecutable client remove wsl:pfw-bridge-test --yes --broker-dir $broker)
+  $removed = @(& $PfwExecutable client remove 'wsl:pfw-bridge-test' --yes --broker-dir $broker)
   if ($LASTEXITCODE -ne 0) {
-    throw "client remove failed: $( $removed -join ' | ' )"
+  throw "client remove failed: $( $removed -join ' | ' )"
   }
 
   $listed = @(& $PfwExecutable client list --broker-dir $broker)
   if ($LASTEXITCODE -ne 0 -or ($listed -join "`n") -ne 'No paired clients.') {
-    throw "client remove left the pairing in place: $( $listed -join ' | ' )"
+  throw "client remove left the pairing in place: $( $listed -join ' | ' )"
   }
   Write-Host 'Bridge pairing listed and removed with pfw client list/remove: PASS'
 }

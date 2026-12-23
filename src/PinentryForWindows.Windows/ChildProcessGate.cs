@@ -35,4 +35,11 @@ internal static class ChildProcessGate {
       return Process.Start(start);
     }
   }
+
+  /// <summary>Starts a child under the gate, so it never inherits the prompt helper's pipe ends.</summary>
+  public static Process? Start(ProcessStartInfo start) {
+    lock (Sync) {
+      return Process.Start(start);
+    }
+  }
 }

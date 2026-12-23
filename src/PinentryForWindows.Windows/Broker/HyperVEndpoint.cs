@@ -7,8 +7,9 @@ using System.Net.Sockets;
 namespace PinentryForWindows.Windows.Broker;
 
 internal sealed class HyperVEndpoint(Guid vmId) : EndPoint {
-  public const int VSOCK_PORT = 44986;
+  /// <summary>The first group is the vsock port the relay connects to: 0xAFBA, or 44986.</summary>
   public readonly static Guid ServiceId = new("0000afba-facb-11e6-bd58-64006a7986d3");
+
   public override AddressFamily AddressFamily => (AddressFamily)34;
 
   public override SocketAddress Serialize() {

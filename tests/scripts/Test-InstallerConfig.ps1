@@ -29,14 +29,14 @@ try {
   }
 
   [System.IO.File]::WriteAllLines((Join-Path $fakeBin 'gpgconf.cmd'), @(
-      '@echo off'
-      'if "%1" == "--list-dirs" ('
-      '  if "%2" == "bindir" echo %PFW_TEST_BINDIR%'
-      '  if "%2" == "homedir" echo %PFW_TEST_HOMEDIR%'
-      '  exit /b 0'
-      ')'
-      'exit /b 1'
-    ))
+    '@echo off'
+    'if "%1" == "--list-dirs" ('
+    '  if "%2" == "bindir" echo %PFW_TEST_BINDIR%'
+    '  if "%2" == "homedir" echo %PFW_TEST_HOMEDIR%'
+    '  exit /b 0'
+    ')'
+    'exit /b 1'
+  ))
 
   $env:PATH = "$fakeBin;$oldPath"
   $env:PFW_TEST_BINDIR = $installed
@@ -110,8 +110,8 @@ try {
     throw 'Installer syntax validation failed.'
   }
   $functions = @($ast.EndBlock.Statements | Where-Object {
-      $_ -is [System.Management.Automation.Language.FunctionDefinitionAst]
-    })
+    $_ -is [System.Management.Automation.Language.FunctionDefinitionAst]
+  })
   . ([scriptblock]::Create($source.Substring(0, $functions[0].Extent.StartOffset)))
   foreach ($definition in $functions) {
     . ([scriptblock]::Create($definition.Extent.Text))

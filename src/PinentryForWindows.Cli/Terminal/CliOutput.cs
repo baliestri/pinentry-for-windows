@@ -9,10 +9,12 @@ namespace PinentryForWindows.Cli.Terminal;
 
 /// <summary>Console setup, prompts and the shared layout of both command lines.</summary>
 public static class CliOutput {
-  private static bool _noColor = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
-
   public static bool IsInteractive
     => !Console.IsInputRedirected && !Console.IsOutputRedirected && AnsiConsole.Profile.Capabilities.Interactive;
+
+  /// <summary>True after --no-color or with NO_COLOR set; modules receive it as PFW_COLOR=never.</summary>
+  public static bool ColorDisabled { get; private set; } =
+    !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
 
   public static string[] StripGlobalOptions(string[] args) {
     var hasNoColor = false;
@@ -25,8 +27,8 @@ public static class CliOutput {
         remaining.Add(arg);
       }
 
-    if (hasNoColor || _noColor) {
-      _noColor = true;
+    if (hasNoColor || ColorDisabled) {
+      ColorDisabled = true;
       AnsiConsole.Console = CreateConsole();
     }
 
@@ -34,7 +36,7 @@ public static class CliOutput {
   }
 
   public static IAnsiConsole CreateConsole(TextWriter? output = null) {
-    var disableColor = output is not null || _noColor || Console.IsOutputRedirected;
+    var disableColor = output is not null || ColorDisabled || Console.IsOutputRedirected;
     var console = AnsiConsole.Create(new AnsiConsoleSettings {
       Ansi = disableColor ? AnsiSupport.No : AnsiSupport.Detect,
       ColorSystem = disableColor ? ColorSystemSupport.NoColors : ColorSystemSupport.Detect,

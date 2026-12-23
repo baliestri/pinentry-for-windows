@@ -255,7 +255,7 @@ public sealed class PinentryProtocolTests {
     var cache = new FakeCache();
     var commands = Encoding.ASCII.GetBytes($"OPTION allow-external-password-cache\nSETKEYINFO n/{GRIP}\n")
       .Concat(Encoding.Latin1.GetBytes("OPTION default-prompt=Code personnel\u00a0:\n"))
-      .Concat(Encoding.UTF8.GetBytes("SETDESC Déverrouiller la clef%0Acréée en 2026 🔑\n"))
+      .Concat("SETDESC Déverrouiller la clef%0Acréée en 2026 🔑\n"u8.ToArray())
       .Concat(Encoding.Latin1.GetBytes("SETPROMPT Phrase secrète\u00a0:\nGETPIN\nGETPIN\nBYE\n"))
       .ToArray();
     var output = await RunAsync(commands, ui, cache, textFallbackEncoding: Encoding.Latin1);
@@ -299,7 +299,7 @@ public sealed class PinentryProtocolTests {
   [Fact]
   public async Task Valid_utf8_prompt_takes_precedence_over_native_fallback() {
     var ui = new FakeUi("typed", false);
-    var output = await RunAsync(Encoding.UTF8.GetBytes("SETPROMPT Phrase secrète\u00a0: 🔑\nGETPIN\nBYE\n"), ui,
+    var output = await RunAsync("SETPROMPT Phrase secrète\u00a0: 🔑\nGETPIN\nBYE\n"u8.ToArray(), ui,
       new FakeCache(), textFallbackEncoding: Encoding.Latin1);
 
     Assert.DoesNotContain("ERR", output);
@@ -438,9 +438,11 @@ public sealed class PinentryProtocolTests {
       return ValueTask.CompletedTask;
     }
 
-    public void Seed(string origin, string key, string value) => _entries[(origin, key)] = value;
+    public void Seed(string origin, string key, string value)
+      => _entries[(origin, key)] = value;
 
-    public bool Contains(string origin, string key) => _entries.ContainsKey((origin, key));
+    public bool Contains(string origin, string key)
+      => _entries.ContainsKey((origin, key));
   }
 
   private sealed class ScriptedStream(byte[] input) : Stream {
@@ -473,7 +475,8 @@ public sealed class PinentryProtocolTests {
       return ValueTask.FromResult(size);
     }
 
-    public override void Write(byte[] buffer, int offset, int count) => _output.Write(buffer, offset, count);
+    public override void Write(byte[] buffer, int offset, int count)
+      => _output.Write(buffer, offset, count);
 
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
       => _output.WriteAsync(buffer, cancellationToken);

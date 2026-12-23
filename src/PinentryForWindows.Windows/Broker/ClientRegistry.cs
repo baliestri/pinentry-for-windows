@@ -85,7 +85,8 @@ internal sealed class ClientRegistry(string clientsDirectory) {
   }
 
   /// <summary>Deletes the pairing, its grants and any legacy approval. Cached passphrases are not touched.</summary>
-  public void Remove(PairedClient client) => RemoveFiles(client.Fingerprint);
+  public void Remove(PairedClient client)
+    => RemoveFiles(client.Fingerprint);
 
   /// <summary>Deletes every pairing, including those whose certificate can no longer be read.</summary>
   public void RemoveAll() {

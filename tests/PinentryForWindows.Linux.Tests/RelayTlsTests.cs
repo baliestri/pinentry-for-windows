@@ -1,6 +1,7 @@
 // Copyright (c) Bruno Sales <me@baliestri.dev>. Licensed under the zlib/libpng License.
 // See the LICENSE file in the repository root for full license text.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -60,9 +61,43 @@ public sealed class RelayTlsTests {
     }
   }
 
+  [Fact]
+  public async Task Module_protocol_is_negotiated_when_the_broker_offers_it() {
+    if (OperatingSystem.IsLinux()) {
+      await RunAsync(true, [new SslApplicationProtocol("pfw-fake/1")], async connect =>
+      {
+        var stream = await connect().ConfigureAwait(false);
+        await using var scope = stream.ConfigureAwait(false);
+        Assert.Equal("pfw-fake/1", stream.NegotiatedApplicationProtocol.ToString());
+      }, new SslApplicationProtocol("pfw-fake/1"));
+    }
+  }
+
+  [Fact]
+  public async Task Module_protocol_the_broker_does_not_offer_fails_the_handshake() {
+    if (OperatingSystem.IsLinux()) {
+      await RunAsync(true, [RelayTls.PinentryProtocol], async connect =>
+      {
+        await ErrorAssert.ThrowsAsync(ErrorCode.TlsHandshakeFailed, connect).ConfigureAwait(false);
+      }, new SslApplicationProtocol("pfw-fake/1"));
+    }
+  }
+
+  [Fact]
+  public async Task Module_protocol_with_a_broker_from_before_alpn_fails_the_handshake() {
+    if (OperatingSystem.IsLinux()) {
+      await RunAsync(true, null, async connect =>
+      {
+        await ErrorAssert.ThrowsAsync(ErrorCode.TlsHandshakeFailed, connect).ConfigureAwait(false);
+      }, new SslApplicationProtocol("pfw-fake/1"));
+    }
+  }
+
   [SupportedOSPlatform("linux")]
+  [SuppressMessage("ReSharper", "AccessToDisposedClosure",
+    Justification = "verify awaits the connect callback before tcp and the client certificate leave scope.")]
   private static async Task RunAsync(bool pinPresented, List<SslApplicationProtocol>? offered,
-    Func<Func<Task<SslStream>>, Task> verify) {
+    Func<Func<Task<SslStream>>, Task> verify, SslApplicationProtocol? requested = null) {
     var ct = TestContext.Current.CancellationToken;
     var directory = Directory.CreateTempSubdirectory("pfw-tls-").FullName;
     try {
@@ -81,7 +116,8 @@ public sealed class RelayTlsTests {
       using var tcp = new TcpClient();
       await tcp.ConnectAsync((IPEndPoint)listener.LocalEndpoint, ct).ConfigureAwait(false);
       using var client = identity.LoadClientCertificate();
-      await verify(() => RelayTls.AuthenticateAsync(tcp.GetStream(), identity, client, ct)).ConfigureAwait(false);
+      await verify(() => RelayTls.AuthenticateAsync(tcp.GetStream(), identity, client,
+        requested ?? RelayTls.PinentryProtocol, ct)).ConfigureAwait(false);
       _ = await Record.ExceptionAsync(() => server).ConfigureAwait(false);
     }
     finally { Directory.Delete(directory, true); }

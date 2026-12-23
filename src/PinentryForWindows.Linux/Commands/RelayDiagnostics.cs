@@ -8,12 +8,11 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using PinentryForWindows.Cli.Commands;
-using PinentryForWindows.Cli.Terminal;
+using PinentryForWindows.Cli.Doctor;
 using PinentryForWindows.Contracts.Errors;
+using PinentryForWindows.Linux.Modules;
 using PinentryForWindows.Linux.Relay;
 using PinentryForWindows.Linux.Security;
-using Spectre.Console;
-using static PinentryForWindows.Cli.Terminal.CliTheme;
 
 namespace PinentryForWindows.Linux.Commands;
 
@@ -24,69 +23,40 @@ internal static class RelayDiagnostics {
   private readonly static string[] _legacyRelayFileNames =
     ["pfw-relay", "pfw-relay-linux-x86_64", "pfw-relay-linux-aarch64"];
 
-  public static async Task<int> RunAsync(ProductInfo product, string relayDirectory, bool fix, bool assumeYes,
-    CancellationToken ct) {
-    var productVersion = product.DisplayVersion;
-    var console = CliOutput.CreateConsole();
-    CliOutput.WriteBanner(console, "DOCTOR / WSL2 relay diagnostics");
-
-    var checks = await RunChecksWithStatusAsync(console, productVersion, relayDirectory, ct).ConfigureAwait(false);
-    RenderReport(console, checks);
-
-    var fixable = checks.Where(static c =>
-      c.FixAsync is not null && c.Severity is DoctorSeverity.Warn or DoctorSeverity.Fail).ToArray();
-    var applied = await MaybeApplyFixesAsync(console, fixable, fix, assumeYes, ct).ConfigureAwait(false);
-    if (applied) {
-      console.WriteLine();
-      checks = await RunChecksWithStatusAsync(console, productVersion, relayDirectory, ct).ConfigureAwait(false);
-      console.MarkupLine($"[{ACCENT}]AFTER FIXES[/]");
-      console.WriteLine();
-      RenderReport(console, checks);
-    }
-
-    return checks.Any(static c => c.Severity == DoctorSeverity.Fail) ? 1 : 0;
-  }
-
-  private static async Task<List<DoctorCheck>> RunChecksWithStatusAsync(IAnsiConsole console, string productVersion,
-    string relayDirectory, CancellationToken ct) {
-    if (!CliOutput.IsInteractive) {
-      return await CollectChecksAsync(productVersion, relayDirectory, null, ct).ConfigureAwait(false);
-    }
-
-    List<DoctorCheck> checks = [];
-    await console.Status()
-      .Spinner(Spinner.Known.Dots)
-      .SpinnerStyle(Style.Parse(ACCENT))
-      .StartAsync("Checking environment...", async ctx =>
-      {
-        checks = await CollectChecksAsync(productVersion, relayDirectory, status => ctx.Status(status), ct)
-          .ConfigureAwait(false);
-      }).ConfigureAwait(false);
-    return checks;
-  }
-
-  private static async Task<List<DoctorCheck>> CollectChecksAsync(string productVersion, string relayDirectory,
-    Action<string>? reportStatus, CancellationToken ct) {
+  internal static DoctorRegistry CreateRegistry(ProductInfo product, string relayDirectory, TextWriter? output = null) {
     var fullDir = Path.GetFullPath(relayDirectory);
-    reportStatus?.Invoke("Checking environment...");
-    var checks = new List<DoctorCheck> {
-      new("ENVIRONMENT", "executable", DoctorSeverity.Ok,
-        $"{productVersion} ({RelayExecutable.TryGetPath() ?? "unknown"})")
-    };
-
-    reportStatus?.Invoke("Checking relay identity and certificates...");
-    AddIdentityChecks(checks, fullDir);
-    reportStatus?.Invoke("Checking WSL GnuPG configuration...");
-    await AddGnuPgCheckAsync(checks, fullDir, ct).ConfigureAwait(false);
-    reportStatus?.Invoke("Checking for pfw-relay 2.x leftovers...");
-    AddLegacyUnitCheck(checks, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-    return checks;
+    return new DoctorRegistry("DOCTOR / WSL2 relay diagnostics", output)
+      .Add(new DelegateDoctorCheck("Checking environment...", _ => Task.FromResult<IReadOnlyList<DoctorFinding>>([
+        new DoctorFinding("ENVIRONMENT", "executable", DoctorSeverity.Ok,
+          $"{product.DisplayVersion} ({RelayExecutable.TryGetPath() ?? "unknown"})")
+      ])))
+      .Add(Collect("Checking relay identity and certificates...", (findings, _) =>
+      {
+        AddIdentityChecks(findings, fullDir);
+        return Task.CompletedTask;
+      }))
+      .Add(Collect("Checking WSL GnuPG configuration...",
+        (findings, ct) => AddGnuPgCheckAsync(findings, fullDir, ct)))
+      .Add(Collect("Checking for pfw-relay 2.x leftovers...", (findings, _) =>
+      {
+        AddLegacyUnitCheck(findings, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        return Task.CompletedTask;
+      }))
+      .Add(new ModuleDoctorCheck(LinuxModules.CreateCatalog(), LinuxModules.CorePath, Process.Start));
   }
 
-  private static void AddIdentityChecks(List<DoctorCheck> checks, string relayDir) {
+  private static DelegateDoctorCheck Collect(string status, Func<List<DoctorFinding>, CancellationToken, Task> add)
+    => new(status, async ct =>
+    {
+      var findings = new List<DoctorFinding>();
+      await add(findings, ct).ConfigureAwait(false);
+      return findings;
+    });
+
+  private static void AddIdentityChecks(List<DoctorFinding> checks, string relayDir) {
     if (string.Equals(relayDir, "/mnt", StringComparison.Ordinal) ||
         relayDir.StartsWith("/mnt/", StringComparison.Ordinal)) {
-      checks.Add(new DoctorCheck("RELAY IDENTITY", "directory", DoctorSeverity.Fail,
+      checks.Add(new DoctorFinding("RELAY IDENTITY", "directory", DoctorSeverity.Fail,
         "must live on the Linux filesystem, not under /mnt/", Code: ErrorCode.RelayPermissionsTooBroad));
       return;
     }
@@ -94,7 +64,7 @@ internal static class RelayDiagnostics {
     var identity = new RelayIdentity(relayDir);
     if (!File.Exists(identity.PrivateKeyPath) ||
         !File.Exists(identity.PublicCertificatePath)) {
-      checks.Add(new DoctorCheck("RELAY IDENTITY", "status", DoctorSeverity.Warn,
+      checks.Add(new DoctorFinding("RELAY IDENTITY", "status", DoctorSeverity.Warn,
         $"not initialized in {relayDir}",
         "Initialize Linux relay identity (0700 dir, 0600 key)",
         _ =>
@@ -109,7 +79,7 @@ internal static class RelayDiagnostics {
                               UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
     var keyModeOk = (File.GetUnixFileMode(identity.PrivateKeyPath) & MASK) == UnixFileMode.None;
     var dirModeOk = (File.GetUnixFileMode(relayDir) & MASK) == UnixFileMode.None;
-    checks.Add(new DoctorCheck("RELAY IDENTITY", "permissions",
+    checks.Add(new DoctorFinding("RELAY IDENTITY", "permissions",
       keyModeOk && dirModeOk ? DoctorSeverity.Ok : DoctorSeverity.Fail,
       keyModeOk && dirModeOk
         ? "directory 0700, private key 0600"
@@ -138,12 +108,12 @@ internal static class RelayDiagnostics {
       AddCertCheck(checks, "pinned broker certificate", brokerCertPath, ErrorCode.PinnedBrokerExpired);
     }
     else {
-      checks.Add(new DoctorCheck("RELAY IDENTITY", "pinned broker certificate", DoctorSeverity.Warn,
+      checks.Add(new DoctorFinding("RELAY IDENTITY", "pinned broker certificate", DoctorSeverity.Warn,
         "not pinned yet (run: pfw identity trust-broker <broker.cer>)", Code: ErrorCode.BrokerNotPinned));
     }
   }
 
-  private static void AddCertCheck(List<DoctorCheck> checks, string name, string certPath, ErrorCode expiredCode,
+  private static void AddCertCheck(List<DoctorFinding> checks, string name, string certPath, ErrorCode expiredCode,
     string? expiredFixDescription = null, Func<CancellationToken, Task>? expiredFix = null) {
     try {
       using var cert = X509CertificateLoader.LoadCertificateFromFile(certPath);
@@ -151,26 +121,26 @@ internal static class RelayDiagnostics {
       var now = DateTime.UtcNow;
       var date = expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
       if (expiry <= now) {
-        checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Fail, $"expired on {date}",
+        checks.Add(new DoctorFinding("RELAY IDENTITY", name, DoctorSeverity.Fail, $"expired on {date}",
           expiredFixDescription, expiredFix, expiredCode));
       }
       else if (expiry <= now.AddDays(30)) {
-        checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Warn, $"expires on {date}"));
+        checks.Add(new DoctorFinding("RELAY IDENTITY", name, DoctorSeverity.Warn, $"expires on {date}"));
       }
       else {
-        checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Ok, $"valid until {date}"));
+        checks.Add(new DoctorFinding("RELAY IDENTITY", name, DoctorSeverity.Ok, $"valid until {date}"));
       }
     }
     catch (Exception error) when (error is IOException or CryptographicException or UnauthorizedAccessException) {
-      checks.Add(new DoctorCheck("RELAY IDENTITY", name, DoctorSeverity.Fail, "certificate file could not be read",
+      checks.Add(new DoctorFinding("RELAY IDENTITY", name, DoctorSeverity.Fail, "certificate file could not be read",
         Code: ErrorCode.CertificateUnreadable));
     }
   }
 
-  private static async Task AddGnuPgCheckAsync(List<DoctorCheck> checks, string relayDir, CancellationToken ct) {
+  private static async Task AddGnuPgCheckAsync(List<DoctorFinding> checks, string relayDir, CancellationToken ct) {
     var homeDir = await TryResolveGpgHomeAsync(ct).ConfigureAwait(false);
     if (homeDir is null) {
-      checks.Add(new DoctorCheck("WSL GNUPG", "gpgconf", DoctorSeverity.Warn, "not found in PATH",
+      checks.Add(new DoctorFinding("WSL GNUPG", "gpgconf", DoctorSeverity.Warn, "not found in PATH",
         Code: ErrorCode.GpgConfNotFound));
       return;
     }
@@ -189,7 +159,7 @@ internal static class RelayDiagnostics {
 
     if (legacy) {
       var canReplace = !string.IsNullOrWhiteSpace(executable);
-      checks.Add(new DoctorCheck("WSL GNUPG", "gpg-agent.conf", DoctorSeverity.Warn,
+      checks.Add(new DoctorFinding("WSL GNUPG", "gpg-agent.conf", DoctorSeverity.Warn,
         "gpg-agent still starts pfw-relay; run 'pfw configure --activate-pinentry'",
         canReplace ? "Point gpg-agent.conf at this pfw instead of pfw-relay" : null,
         canReplace ? token => ConfigureLinuxPinentryAsync(homeDir, executable, token) : null));
@@ -198,7 +168,7 @@ internal static class RelayDiagnostics {
 
     if (configured is not null &&
         string.Equals(configured, executable, StringComparison.Ordinal)) {
-      checks.Add(new DoctorCheck("WSL GNUPG", "gpg-agent.conf", DoctorSeverity.Ok, "points to this pfw"));
+      checks.Add(new DoctorFinding("WSL GNUPG", "gpg-agent.conf", DoctorSeverity.Ok, "points to this pfw"));
       return;
     }
 
@@ -206,7 +176,7 @@ internal static class RelayDiagnostics {
     var detail = configured is null
       ? "no pinentry-program configured"
       : $"points to {configured}";
-    checks.Add(new DoctorCheck("WSL GNUPG", "gpg-agent.conf", DoctorSeverity.Info, detail,
+    checks.Add(new DoctorFinding("WSL GNUPG", "gpg-agent.conf", DoctorSeverity.Info, detail,
       canFix ? "Configure WSL gpg-agent.conf to use this pfw" : null,
       canFix ? token => ConfigureLinuxPinentryAsync(homeDir, executable, token) : null));
   }
@@ -215,13 +185,13 @@ internal static class RelayDiagnostics {
   ///   pfw-relay 2.x installed this unit for <c>pfw-relay agent</c>. The forwarding it ran moved to the tunnel module,
   ///   so the unit only starts a program that is gone; its removal is left to the user.
   /// </summary>
-  private static void AddLegacyUnitCheck(List<DoctorCheck> checks, string home) {
+  private static void AddLegacyUnitCheck(List<DoctorFinding> checks, string home) {
     if (string.IsNullOrEmpty(home) ||
         !File.Exists(LegacyUnitPath(home))) {
       return;
     }
 
-    checks.Add(new DoctorCheck("MIGRATION", "pfw-agent-relay.service", DoctorSeverity.Warn,
+    checks.Add(new DoctorFinding("MIGRATION", "pfw-agent-relay.service", DoctorSeverity.Warn,
       "a gpg-agent and SSH relay unit from pfw-relay 2.x is still installed; install the tunnel module with " +
       "'pfw module install tunnel', or remove it with 'systemctl --user disable --now pfw-agent-relay.service'"));
   }
@@ -306,145 +276,4 @@ internal static class RelayDiagnostics {
     }
     catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested) { }
   }
-
-  private static async Task<bool> MaybeApplyFixesAsync(IAnsiConsole console, DoctorCheck[] fixable, bool fixFlag,
-    bool assumeYes, CancellationToken ct) {
-    if (fixable.Length == 0) {
-      if (fixFlag) {
-        console.MarkupLine("[green]✓ No fixable issues found.[/]");
-      }
-
-      return false;
-    }
-
-    if (!fixFlag &&
-        !CliOutput.IsInteractive) {
-      return false;
-    }
-
-    DoctorCheck[] selected;
-    if (fixFlag && (assumeYes || !CliOutput.IsInteractive)) {
-      selected = fixable;
-    }
-    else {
-      console.WriteLine();
-      if (!fixFlag &&
-          !CliOutput.Confirm($"Found {fixable.Length} fixable issue(s). Select fixes to apply now?", false,
-            false)) {
-        return false;
-      }
-
-      selected = PromptFixSelection(fixable);
-    }
-
-    if (selected.Length == 0) {
-      console.MarkupLine("[dim]No fixes selected.[/]");
-      return false;
-    }
-
-    await ExecuteFixesAsync(console, selected, ct).ConfigureAwait(false);
-    return true;
-  }
-
-  private static DoctorCheck[] PromptFixSelection(DoctorCheck[] fixable) {
-    var prompt = new MultiSelectionPrompt<DoctorCheck>()
-      .Title($"[{ACCENT}]Select fixes to apply:[/]")
-      .NotRequired()
-      .InstructionsText($"[dim](Press [{ACCENT}]<space>[/] to toggle, [green]<enter>[/] to confirm)[/]")
-      .HighlightStyle(Style.Parse(ACCENT))
-      .UseConverter(static item => $"{item.Name}: {item.FixDescription}");
-
-    foreach (var item in fixable) {
-      prompt.AddChoice(item);
-      prompt.Select(item);
-    }
-
-    return [.. AnsiConsole.Prompt(prompt)];
-  }
-
-  private static async Task ExecuteFixesAsync(IAnsiConsole console, DoctorCheck[] selected, CancellationToken ct) {
-    if (!CliOutput.IsInteractive) {
-      foreach (var check in selected) {
-        await check.FixAsync!(ct).ConfigureAwait(false);
-        console.MarkupLine($"[green]✓ Fixed[/] [{COMMAND}]{Markup.Escape(check.Name)}[/]");
-      }
-
-      return;
-    }
-
-    await console.Status()
-      .Spinner(Spinner.Known.Dots)
-      .SpinnerStyle(Style.Parse(ACCENT))
-      .StartAsync("Applying fixes...", async ctx =>
-      {
-        foreach (var check in selected) {
-          ctx.Status($"Fixing {check.Name}...");
-          await check.FixAsync!(ct).ConfigureAwait(false);
-          console.MarkupLine($"[green]✓ Fixed[/] [{COMMAND}]{Markup.Escape(check.Name)}[/]");
-        }
-      }).ConfigureAwait(false);
-  }
-
-  private static void RenderReport(IAnsiConsole console, List<DoctorCheck> checks) {
-    foreach (var group in checks.GroupBy(static c => c.Section, StringComparer.Ordinal)) {
-      console.MarkupLine($"[{ACCENT}]{Markup.Escape(group.Key)}[/]");
-      var grid = new Grid();
-      grid.AddColumn(new GridColumn { Padding = new Padding(2, 0, 1, 0), NoWrap = true });
-      grid.AddColumn(new GridColumn { Padding = new Padding(0, 0, 2, 0), NoWrap = true });
-      grid.AddColumn(new GridColumn { Padding = new Padding(0, 0, 0, 0) });
-
-      foreach (var check in group) {
-        var (symbol, detailStyle) = check.Severity switch {
-          DoctorSeverity.Ok => ("[green]✓[/]", "white"),
-          DoctorSeverity.Warn => ("[yellow]![/]", "yellow"),
-          DoctorSeverity.Fail => ("[red]✗[/]", "red"),
-          var _ => ("[dim]·[/]", "dim")
-        };
-        var fixTag = check.FixAsync is not null && check.Severity is DoctorSeverity.Warn or DoctorSeverity.Fail
-          ? " [dim](fixable)[/]"
-          : string.Empty;
-        var codeTag = check.Code is { } code ? $" [dim]{ErrorCatalog.CodeText(code)}[/]" : string.Empty;
-        grid.AddRow(
-          new Markup(symbol),
-          new Markup($"[{COMMAND}]{Markup.Escape(check.Name)}[/]"),
-          new Markup($"[{detailStyle}]{Markup.Escape(check.Details)}[/]{codeTag}{fixTag}"));
-      }
-
-      console.Write(grid);
-      console.WriteLine();
-    }
-
-    if (checks.Any(static check => check.Code is not null)) {
-      console.MarkupLine($"[dim]Look up PFW codes at {Markup.Escape(ErrorReporter.WIKI_URL)}[/]");
-    }
-
-    var failures = checks.Count(static c => c.Severity == DoctorSeverity.Fail);
-    var warnings = checks.Count(static c => c.Severity == DoctorSeverity.Warn);
-    if (failures > 0) {
-      console.MarkupLine($"[red]✗ {failures} check(s) failed, {warnings} warning(s).[/]");
-    }
-    else if (warnings > 0) {
-      console.MarkupLine($"[yellow]! {warnings} warning(s) found.[/]");
-    }
-    else {
-      console.MarkupLine("[green]✓ All checks passed.[/]");
-    }
-  }
-
-  private enum DoctorSeverity {
-    Ok,
-    Info,
-    Warn,
-    Fail
-  }
-
-  private sealed record DoctorCheck(
-    string Section,
-    string Name,
-    DoctorSeverity Severity,
-    string Details,
-    string? FixDescription = null,
-    Func<CancellationToken, Task>? FixAsync = null,
-    ErrorCode? Code = null
-  );
 }

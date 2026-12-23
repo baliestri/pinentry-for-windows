@@ -41,17 +41,14 @@ internal sealed class StateCommand(string name) : ICommandHandler<PinentrySessio
         state.Repeat = true;
         state.RepeatDescription = value;
         break;
-      case "SETREPEATERROR":
-        state.RepeatError = value;
-        break;
       case "SETOK":
         state.OkLabel = value.Replace('_', '&');
         break;
       case "SETCANCEL":
         state.CancelLabel = value.Replace('_', '&');
         break;
-      case "SETNOTOK":
-        state.NotOkLabel = value.Replace('_', '&');
+      case "SETREPEATERROR" or "SETNOTOK":
+        // Accepted for compatibility: Windows Security and the dialogs have no place for these texts.
         break;
       case "SETTIMEOUT":
         if (int.TryParse(value, CultureInfo.InvariantCulture, out var seconds) &&
