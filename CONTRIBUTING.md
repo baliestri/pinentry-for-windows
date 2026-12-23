@@ -9,6 +9,8 @@ in the [README](README.md).
 - Windows 11 24H2 or newer with PowerShell 7 (`pwsh`) for the Windows project and its scripts.
 - WSL2 for the Linux `pfw`. A Native AOT publish on Linux also needs `clang` and `zlib1g-dev` (or your
   distribution's equivalents).
+- [`mise`](https://mise.jdx.dev), which runs the repository tasks in `mise.toml`. Every task is a plain command that also
+  works without it.
 
 ## Project layout
 
@@ -24,7 +26,10 @@ The source is grouped by responsibility:
 
 All of them live under `src/`. Each has a test project under `tests/` with the same name plus `.Tests`; the helpers in
 `tests/Shared/` are linked into the test projects that need them. `tests/PinentryForWindows.FakeModule` builds `pfw-fake`,
-a stand-in [module](wiki/modules.md) that the tests install to check dispatch, doctor reports and broker sessions. The PowerShell and Bash validation scripts are in `tests/scripts/`. The release
+a stand-in [module](wiki/modules.md) that the tests install to check dispatch, doctor reports and broker sessions.
+
+Scripts exist only where a task is not enough: `tools/` holds the setup scripts that users download, `tests/scripts/`
+their tests and the checks that need a person at the desktop, and `.github/scripts/` what the workflows run. The release
 workflow renames the two executables to the architecture-suffixed assets listed in the README
 (`pfw-windows-<arch>.exe` and `pfw-linux-<arch>`).
 
@@ -33,20 +38,29 @@ workflow renames the two executables to the architecture-suffixed assets listed 
 No version is written in the repository. `build/Versioning.targets` takes it from Git: a build on a `v*` tag gets that
 version, a build after the tag gets the tag plus the commit count and hash (`2.3.1+16.g12ad86d`), and a build without a
 matching tag, or outside a Git checkout, gets `0.0.0-dev`. The release workflow passes the version explicitly as
-`ReleaseVersion` (`MAJOR.MINOR.PATCH`). `tests/scripts/Test-ReleaseVersion.sh` checks this in a disposable clone.
+`ReleaseVersion` (`MAJOR.MINOR.PATCH`). `mise run test:version` checks this in a disposable clone.
 
 ## Build and test on Windows
 
 Run these from the repository root:
 
 ```powershell
-dotnet restore PinentryForWindows.slnx
-dotnet test --solution PinentryForWindows.slnx -c Debug
-dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj -c Release -r win-x64
-pwsh -NoProfile -File tests/scripts/Test-PinentryForWindows.ps1
-pwsh -NoProfile -File tests/scripts/Test-InstallerConfig.ps1
-pwsh -NoProfile -File tests/scripts/Test-BridgeSetup.ps1
+mise trust             # once, after reading mise.toml
+mise tasks ls
+mise run restore
+mise run validate      # inspection, cleanup, Debug and Release builds, tests
+mise run publish
 ```
+
+Depending on what you touched, also run:
+
+| Change                                    | Task                                                        |
+| :---------------------------------------- | :---------------------------------------------------------- |
+| `tools/setup.ps1`, `setup-bridge.ps1`     | `mise run test:installers`                                  |
+| `tools/setup-wsl.sh`                      | `mise run test:installers`, in WSL2                         |
+| `build/Versioning.targets`                | `mise run test:version`, in WSL2 or another Bash            |
+| Prompts, cache, or Windows Hello          | `mise run test:interactive`, with a person at the desktop   |
+| What `gpg-agent` receives from the prompt | `mise run test:gpg`, with a person at the desktop           |
 
 The test runner is Microsoft.Testing.Platform, so `dotnet test` takes an explicit `--solution` or `--project`
 argument, and VSTest filters do not apply. To run one project, or one test class in it, use `--project` and
@@ -58,11 +72,10 @@ dotnet test --project tests/PinentryForWindows.Contracts.Tests/PinentryForWindow
   --filter-class "PinentryForWindows.Contracts.Tests.ErrorCatalogTests"
 ```
 
-The protocol script (`Test-PinentryForWindows.ps1`) defaults to non-interactive checks with an isolated cache under
-`artifacts/`. Add `-Interactive -RequireWindowsHelloCache` for Windows Security and Hello checks. Add
-`-IncludeGpgKeyTests -IncludeCacheTests -IncludeDecryptTest` to exercise a disposable, passphrase-protected GPG key in a
-temporary GnuPG home; use only the script's dummy passphrase (`teste123` by default). The installer test uses a fake
-`gpgconf` and never changes the primary agent configuration.
+`test:interactive` and `test:gpg` run `tests/scripts/Test-PinentryForWindows.ps1` with an isolated cache under
+`artifacts/`; the second one creates a disposable, passphrase-protected key in a temporary GnuPG home. Use only the
+script's dummy passphrase (`teste123` by default). `Get-Help` on the script lists its other checks, such as dialogs and
+smart cards. The installer tests use a fake `gpgconf` and never change the primary agent configuration.
 
 ## Build and test the Linux pfw
 
@@ -70,20 +83,12 @@ Test the projects that target `net10.0` separately in WSL2; the solution itself 
 outside `/mnt`, so the `obj/` directories of Windows and Linux builds do not mix:
 
 ```bash
-dotnet test --project tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj -c Debug
-dotnet test --project tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj -c Debug
-dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Debug
-dotnet test --project tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj -c Debug
-dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj -c Release -r linux-x64
+mise run test
+mise run publish
+mise run test:installers
 ```
 
-Use `linux-arm64` instead of `linux-x64` on ARM64. The WSL installer has an isolated check that uses a disposable
-`HOME` and a fake GnuPG executable; it expects the `artifacts/` directory to exist:
-
-```bash
-mkdir -p artifacts
-bash tests/scripts/Test-InstallerWsl.sh
-```
+Use `publish:arm64` on ARM64. The check of the WSL installer uses a disposable `HOME` and a fake GnuPG executable.
 
 ## What automated tests do not cover
 
@@ -100,9 +105,8 @@ and leaves them as run artifacts, creating no tag or release.
 
 ## Measuring prompt latency
 
-To measure the local `GETPIN` dispatch-to-Windows Security API interval, run
-`pwsh -NoProfile -File tests/scripts/Measure-PinentryLatency.ps1 -Samples 21` with a published Windows x64 AOT binary available
-under `artifacts/release-check-win-x64/`. Cancel every dialog; no password is required. The script reports the first
+To measure the local `GETPIN` dispatch-to-Windows Security API interval, run `mise run measure:latency`, which publishes a
+Windows x64 AOT binary and opens 21 prompts. Cancel every dialog; no password is required. The script reports the first
 sample separately, median/p95 over the remaining prompts, and helper allocation/memory samples, then removes its
 numeric-only measurement files.
 
@@ -119,13 +123,8 @@ measurements.
 - **Package versions are central.** Put versions in `Directory.Packages.props`, not on a project's `PackageReference`.
   Packages restore from nuget.org only (`NuGet.config`).
 - **Code style comes from `.editorconfig`**, including its ReSharper options: two-space indentation and same-line
-  opening braces. After changing C# files, run the ReSharper command-line tools and review both the cleanup diff and
-  the inspection report:
-
-  ```powershell
-  jb cleanupcode --profile="Built-in: Full Cleanup" PinentryForWindows.slnx
-  jb inspectcode PinentryForWindows.slnx --stdout --format=Text
-  ```
+  opening braces. After changing C# files, run `mise run validate` and review both the cleanup diff and the inspection
+  report. The ReSharper tasks cover the C# files changed since the last commit.
 
 - **Interop is generated.** CsWin32 generates Windows interop from `src/PinentryForWindows.Windows/NativeMethods.txt`; edit
   that input, not the generated files under `obj/`.

@@ -52,7 +52,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           CANDIDATE_SHA: ${{ inputs.source_ref }}
-        run: bash tools/prepare-release-build.sh "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_ENV"
+        run: bash .github/scripts/prepare-release-build.sh "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_ENV"
 
       - name: Install .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -61,7 +61,7 @@ jobs:
 
       - name: Test release version in an isolated shallow checkout
         shell: bash
-        run: bash tests/scripts/Test-ReleaseVersion.sh
+        run: bash .github/scripts/test-release-version.sh
 
       - name: Test pinentry, installer and streamed broker setup
         run: |
@@ -183,7 +183,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           CANDIDATE_SHA: ${{ inputs.source_ref }}
-        run: bash tools/prepare-release-build.sh "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_ENV"
+        run: bash .github/scripts/prepare-release-build.sh "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_ENV"
 
       - name: Install .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -199,7 +199,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          bash tests/scripts/Test-ReleaseVersion.sh
+          bash .github/scripts/test-release-version.sh
           dotnet test --project tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj -c Release
           dotnet test --project tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj -c Release
           dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Release
