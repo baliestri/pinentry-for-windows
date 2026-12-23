@@ -16,6 +16,8 @@
     <Compile Remove="Windows/**" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'windows'" />
     <Compile Remove="Linux/**" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'" />
     <None Include="module.template.json" />
+    <Using Include="PinentryForWindows.Module.Tunnel.Linux" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'windows'" />
+    <Using Include="PinentryForWindows.Module.Tunnel.Windows" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'" />
   </ItemGroup>
 
   <ItemGroup>

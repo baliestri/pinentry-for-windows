@@ -115,6 +115,7 @@ internal static class GpgExtraSocketConnector {
     var start = new ProcessStartInfo("gpgconf") {
       UseShellExecute = false,
       CreateNoWindow = true,
+      RedirectStandardInput = true,
       RedirectStandardOutput = true,
       RedirectStandardError = true
     };
@@ -128,6 +129,8 @@ internal static class GpgExtraSocketConnector {
     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
     deadline.CancelAfter(_connectTimeout);
     try {
+      // In a session, stdin belongs to the client, so gpgconf gets an empty one of its own.
+      process.StandardInput.Close();
       var stdout = process.StandardOutput.ReadToEndAsync(deadline.Token);
       var stderr = process.StandardError.ReadToEndAsync(deadline.Token);
       await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);

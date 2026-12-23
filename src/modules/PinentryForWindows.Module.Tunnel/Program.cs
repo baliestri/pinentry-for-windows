@@ -24,6 +24,10 @@ Console.CancelKeyPress += (_, e) =>
 };
 
 try {
+  if (await PlatformHost.TryRunInternalModeAsync(args, stop.Token).ConfigureAwait(false) is { } exitCode) {
+    return exitCode;
+  }
+
   // pfw takes --no-color out of the arguments and passes it on in this variable.
   if (string.Equals(Environment.GetEnvironmentVariable(ModuleEnvironment.COLOR), ModuleEnvironment.COLOR_NEVER,
         StringComparison.Ordinal)) {
