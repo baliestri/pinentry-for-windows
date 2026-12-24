@@ -4,7 +4,7 @@
   callPackage,
   dotnetCorePackages,
   src ? ../.,
-  version ? "2.3.1",
+  version ? "3.0.0",
   commitSha ? "0000000",
   commitDate ? "unknown",
   availableModules ? { },
