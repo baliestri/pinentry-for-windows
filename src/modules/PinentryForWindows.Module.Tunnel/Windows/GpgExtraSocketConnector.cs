@@ -99,7 +99,7 @@ internal static class GpgExtraSocketConnector {
     finally { CryptographicOperations.ZeroMemory(nonce); }
   }
 
-  private static async Task<string> ResolveExtraSocketPathAsync(CancellationToken ct) {
+  internal static async Task<string> ResolveExtraSocketPathAsync(CancellationToken ct) {
     var output = await InvokeGpgConfAsync(ct, "--list-dirs", "agent-extra-socket").ConfigureAwait(false);
     if (string.IsNullOrWhiteSpace(output)) {
       throw new CodedException(ErrorCode.GpgConfFailed);

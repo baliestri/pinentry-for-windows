@@ -4,6 +4,10 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
+using System.Text.Json;
+using PinentryForWindows.Contracts;
+using PinentryForWindows.Contracts.Modules;
+using PinentryForWindows.Module.Tunnel.Linux;
 
 namespace PinentryForWindows.Module.Tunnel.Tests.Linux;
 
@@ -44,6 +48,13 @@ public sealed class TunnelProcessTests {
   public async Task Configure_keeps_the_answers_without_a_terminal() {
     if (OperatingSystem.IsLinux()) {
       await InHomeAsync(ConfigureAsync);
+    }
+  }
+
+  [Fact]
+  public async Task Doctor_answers_pfw_with_the_state_of_the_tunnel() {
+    if (OperatingSystem.IsLinux()) {
+      await InHomeAsync(DoctorAsync);
     }
   }
 
@@ -127,6 +138,34 @@ public sealed class TunnelProcessTests {
   }
 
   [SupportedOSPlatform("linux")]
+  private static async Task DoctorAsync(string home, CancellationToken ct) {
+    Assert.Equal([(ModuleCheckState.Info, "tunnel")], await ChecksAsync(home, ct).ConfigureAwait(false));
+
+    Assert.Equal(0, (await PfwTunnelAsync(home, ct, "enable", "ssh").ConfigureAwait(false)).ExitCode);
+    Assert.Equal([(ModuleCheckState.Info, "tunnel"), (ModuleCheckState.Info, "ssh")],
+      await ChecksAsync(home, ct).ConfigureAwait(false));
+
+    Assert.Equal(0, (await PfwTunnelAsync(home, ct, "start").ConfigureAwait(false)).ExitCode);
+    Assert.Equal([(ModuleCheckState.Ok, "tunnel"), (ModuleCheckState.Warn, "ssh")],
+      await ChecksAsync(home, ct).ConfigureAwait(false));
+
+    var unit = TunnelService.UnitPath(home);
+    Directory.CreateDirectory(Path.GetDirectoryName(unit)!);
+    await File.WriteAllTextAsync(unit, TunnelService.FormatUnit("/opt/other/pfw"), ct).ConfigureAwait(false);
+    Assert.Contains((ModuleCheckState.Warn, "service"), await ChecksAsync(home, ct).ConfigureAwait(false));
+    await File.WriteAllTextAsync(unit, TunnelService.FormatUnit(Path.Combine(home, "pfw")), ct).ConfigureAwait(false);
+    Assert.Contains((ModuleCheckState.Ok, "service"), await ChecksAsync(home, ct).ConfigureAwait(false));
+  }
+
+  [SupportedOSPlatform("linux")]
+  private static async Task<(ModuleCheckState State, string Title)[]> ChecksAsync(string home, CancellationToken ct) {
+    var result = await PfwTunnelAsync(home, ct, "--pfw-doctor").ConfigureAwait(false);
+    Assert.True(result.ExitCode == 0, result.Error);
+    return JsonSerializer.Deserialize(result.Output, ContractsJsonContext.Default.ModuleDoctorReport)!.Checks
+      .Select(static check => (check.State, check.Title)).ToArray();
+  }
+
+  [SupportedOSPlatform("linux")]
   private static async Task AssertEchoAsync(string path, CancellationToken ct) {
     using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
     await client.ConnectAsync(new UnixDomainSocketEndPoint(path), ct).ConfigureAwait(false);
@@ -165,6 +204,7 @@ public sealed class TunnelProcessTests {
       Environment = {
         ["HOME"] = home,
         ["XDG_RUNTIME_DIR"] = Path.Combine(home, "run"),
+        ["SSH_AUTH_SOCK"] = "/tmp/other-agent",
         ["PFW_CORE_PATH"] = Path.Combine(home, "pfw"),
         ["PFW_TEST_TUNNEL"] = tunnel
       }

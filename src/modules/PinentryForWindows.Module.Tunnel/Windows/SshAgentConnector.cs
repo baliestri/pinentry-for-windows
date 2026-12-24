@@ -24,7 +24,7 @@ namespace PinentryForWindows.Module.Tunnel.Windows;
 ///   pipe is polled instead of waited on, because waiting connects exactly at that moment.
 /// </remarks>
 internal sealed class SshAgentConnector(string? explicitPipe = null, string? turnName = null) : IAsyncDisposable {
-  private const string DEFAULT_PIPE = "openssh-ssh-agent";
+  internal const string DEFAULT_PIPE = "openssh-ssh-agent";
   private readonly static TimeSpan _missingTimeout = TimeSpan.FromSeconds(5);
   private readonly static TimeSpan _busyTimeout = TimeSpan.FromMinutes(1);
 

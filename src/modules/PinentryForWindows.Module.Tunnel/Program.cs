@@ -28,6 +28,14 @@ try {
     return exitCode;
   }
 
+  if (args is ["--pfw-doctor"]) {
+    var report = Console.OpenStandardOutput();
+    await using var reportScope = report.ConfigureAwait(false);
+    await DoctorReport.WriteAsync(TunnelConfigStore.Default, PlatformHost.CheckAsync, report, stop.Token)
+      .ConfigureAwait(false);
+    return 0;
+  }
+
   // pfw takes --no-color out of the arguments and passes it on in this variable.
   if (string.Equals(Environment.GetEnvironmentVariable(ModuleEnvironment.COLOR), ModuleEnvironment.COLOR_NEVER,
         StringComparison.Ordinal)) {

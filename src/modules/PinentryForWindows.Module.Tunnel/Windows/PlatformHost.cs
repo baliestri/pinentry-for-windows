@@ -2,6 +2,7 @@
 // See the LICENSE file in the repository root for full license text.
 
 using PinentryForWindows.Cli.Commands;
+using PinentryForWindows.Contracts.Modules;
 using PinentryForWindows.Module.Tunnel.Config;
 
 namespace PinentryForWindows.Module.Tunnel.Windows;
@@ -10,6 +11,9 @@ namespace PinentryForWindows.Module.Tunnel.Windows;
 internal static class PlatformHost {
   public static IEnumerable<ICliCommand> CreateCommands()
     => WindowsCommands.Create(TunnelConfigStore.Default, ChildProcessGate.Start);
+
+  public static Task<IReadOnlyList<ModuleDoctorItem>> CheckAsync(TunnelConfig config, CancellationToken ct)
+    => WindowsChecks.RunAsync(config, ct);
 
   /// <summary>Runs a mode that pfw starts, or gives <see langword="null" /> when the arguments are for the CLI.</summary>
   public static async Task<int?> TryRunInternalModeAsync(string[] args, CancellationToken ct)
