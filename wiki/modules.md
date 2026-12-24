@@ -1,8 +1,11 @@
 # Modules
 
 `pfw` is the core. A module is a separate executable, `pfw-<name>`, released on its own and run by `pfw`. This page
-describes how `pfw` finds, installs and starts modules, and the contract a module implements. No module has been
-published yet; the first one, `tunnel`, will forward `gpg-agent` and SSH from WSL to Windows.
+describes how `pfw` finds, installs and starts modules, and the contract a module implements.
+
+The first module is [`tunnel`](tunnel.md), which lets WSL2 use GnuPG and SSH keys that live on Windows. To
+install a build of your own, see
+[Build and try the tunnel module](../CONTRIBUTING.md#build-and-try-the-tunnel-module).
 
 ## Where modules live
 

@@ -299,7 +299,7 @@ Raised by: Linux
 
 **This system cannot open a VM socket to Windows.** The distribution runs on WSL1, or its kernel has no `AF_VSOCK`
 support. Containers may also block this socket family; see
-[the Dev Container guide](wsl-windows-gpg-agent.md#3-use-from-a-dev-container-keeping-clientpfx-out-of-the-container).
+[the Dev Container guide](tunnel.md#4-use-it-in-a-dev-container).
 
 - Check the version with `wsl --list --verbose` and convert it with `wsl --set-version <distro> 2`.
 - Update WSL with `wsl --update`.
@@ -327,6 +327,7 @@ reason, but Windows can: run `pfw doctor` there and look at the last broker erro
 | [PFW404](#pfw404)   | This distribution is not paired, or its pairing expired  |
 | [PFW405](#pfw405)   | It is paired, but has no access to `gpg-agent`           |
 | [PFW408](#pfw408)   | It is paired, but cannot use the Windows SSH keys        |
+| [PFW406](#pfw406)   | The module for the protocol ended with an error          |
 | [PFW409](#pfw409)   | It is paired, but has no grant for the protocol it asked |
 | [PFW703](#pfw703)   | The module was removed while the client was connecting   |
 | [PFW503](#pfw503)   | The Windows `gpg-agent` is unavailable                   |
@@ -392,8 +393,8 @@ Retired in 3.0.0: per-client access is now a grant per protocol; see [PFW409](#p
 - In 2.2.0 through 2.3.x, allow it with `pfw client approve-agent <client.cer>`. No restart is needed.
 - After `pfw client replace`, this permission must be granted again.
 
-To confirm, `pfw doctor` must show `(gpg-agent-extra)` next to the client. See
-[Using Windows-Hosted GnuPG Keys](wsl-windows-gpg-agent.md) for what this permission allows.
+To confirm, `pfw doctor` must show `(gpg-agent-extra)` next to the client. The
+[security model](tunnel.md#security-model) says what this permission allows.
 
 Raised by: Windows
 
@@ -402,7 +403,9 @@ Raised by: Windows
 **A WSL session ended with an error** after the client had been accepted. For a [module](modules.md) session, the module
 could not be started or exited with an error.
 
-- Try again. If it repeats, stop the broker and run it in a terminal with `PFW_VERBOSE=1`: `pfw broker run`.
+- For the tunnel module, run `pfw doctor` on Windows: the section `MODULE TUNNEL` shows a target that is not enabled or
+  an agent that does not answer.
+- Otherwise, try again. If it repeats, stop the broker and run it in a terminal with `PFW_VERBOSE=1`: `pfw broker run`.
 
 Raised by: Windows
 
@@ -429,7 +432,7 @@ permission; the relay shows [PFW304](#pfw304).
 - In 2.2.0 through 2.3.x, allow it with `pfw client approve-ssh <client.cer>`. No restart is needed.
 - After `pfw client replace`, this permission must be granted again.
 
-See [Using Windows-Hosted SSH Keys](wsl-windows-ssh-agent.md) for what this permission allows.
+The [security model](tunnel.md#security-model) says what this permission allows.
 
 Raised by: Windows
 
@@ -509,8 +512,8 @@ Raised by: tunnel module
 
 ### PFW508
 
-**The tunnel could not be started in the background.** Its process could not be created, exited right away, or did not open
-its sockets.
+**The tunnel could not be started in the background.** Its process could not be created, exited right away, or did
+not open its sockets.
 
 - Run `pfw tunnel run` to see the error in the terminal.
 
@@ -523,8 +526,8 @@ connection without a valid answer.
 
 1. On Windows, run `ssh-add -l`. It must list your key.
 2. If it cannot connect, follow
-   [Prepare the agent on Windows](wsl-windows-ssh-agent.md#1-prepare-the-agent-on-windows). If it worked before, GnuPG
-   may have [stopped serving SSH](wsl-windows-ssh-agent.md#limits): restart it.
+   [Prepare the agent on Windows](tunnel.md#1-prepare-the-agent-on-windows). If it worked before, GnuPG
+   may have [stopped serving SSH](tunnel.md#limits): restart it.
 3. If you used `pfw tunnel enable ssh --pipe`, check the name.
 
 Raised by: tunnel module

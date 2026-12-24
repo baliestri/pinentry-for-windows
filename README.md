@@ -274,32 +274,18 @@ after `chmod`, so the relay refuses to use a key stored there.
 
 </details>
 
-<details>
-<summary>Coming from 2.x</summary>
+### Coming from 2.x
 
-The Linux binary is now `pfw` (release assets `pfw-linux-<arch>`) instead of `pfw-relay`. In WSL, `pfw doctor` warns
-when `gpg-agent.conf` still points at `pfw-relay` or `pfw-relay-linux-<arch>`; `pfw doctor --fix` or
-`pfw configure --activate-pinentry` points that line at `pfw`. The relay identity stays in
-`~/.config/PinentryForWindows/relay`, so existing pairings keep working.
-
-On Windows, the broker accepts the 2.x forwarding options (`--enable-gpg-agent`, `--enable-ssh-agent`,
-`--gpg-extra-socket`, `--ssh-agent-pipe`) but ignores them with a notice, and `pfw doctor --fix` rewrites a sign-in
-autostart entry that still carries them. `pfw client revoke <cert>` from 2.x is now `pfw client remove <client>`;
-`client revoke` takes a protocol away from a client instead. The 2.x `gpg-agent` and SSH approvals of each client are
-kept as grants of the matching protocols, which `pfw client list` shows.
-
-</details>
+In 3.x, the Linux program is `pfw` instead of `pfw-relay`, the `tunnel` module does the agent forwarding, and some
+`pfw client` commands have new names. Existing pairings keep working. Follow
+[Migrating from 2.x](wiki/migrating-from-2.x.md): if you use forwarding, the order of the steps matters.
 
 ## Windows-hosted GnuPG and SSH keys
 
 Using a GnuPG key held by the Windows `gpg-agent` (such as a YubiKey connected to Windows), or SSH keys served on
-Windows, from WSL2 or a Dev Container is not part of `pfw`. That forwarding is moving to the optional `tunnel` module,
-which has not been published yet. When it is, it will install with `pfw module install tunnel` on both sides; see
-[modules](wiki/modules.md). Until then, stay on 2.3.x if you rely on it; the
-[`S.gpg-agent.extra` guide](wiki/wsl-windows-gpg-agent.md) and the [SSH agent guide](wiki/wsl-windows-ssh-agent.md)
-describe the 2.3.x behavior. After an upgrade, `pfw doctor` in WSL warns when the 2.x agent relay service
-(`pfw-agent-relay.service`) is still installed.
-
+Windows, from WSL2 or a Dev Container is the job of the optional `tunnel` [module](wiki/modules.md), installed on both
+sides with `pfw module install tunnel`. Nothing is forwarded until you enable it and allow each WSL client. See
+[Using Windows-Hosted GnuPG and SSH Keys](wiki/tunnel.md).
 ## Sign and use the optional cache
 
 Sign as usual with GnuPG. If it needs a passphrase, enter it in Windows Security; the window title identifies whether
@@ -426,8 +412,9 @@ The Windows binary accepts these commands (paths are local to Windows):
 
 Every `client` command also accepts `--broker-dir <dir>`. `<client>` is a `client.cer` path, an exact origin such as
 `wsl:archlinux`, or at least 8 hexadecimal digits from the start of the certificate fingerprint. Removing a client
-leaves its cached passphrases encrypted and unusable; `cache clear` deletes every cached entry. No published module
-uses grants yet. `--ui-helper` is an internal, per-prompt process mode; it is not a user command.
+leaves its cached passphrases encrypted and unusable; `cache clear` deletes every cached entry. The
+`tunnel` module uses grants; `pfw tunnel allow` records them by target name. `--ui-helper` is an internal, per-prompt
+process mode; it is not a user command.
 
 The Linux binary accepts:
 
@@ -540,15 +527,15 @@ password.
 
 ## Verify a release
 
-Releases published after the provenance workflow change carry a build provenance attestation for each binary, in
-addition to `SHA256SUMS.txt`. Verify a downloaded file with the GitHub CLI; earlier releases have no attestation:
+Every 3.x release carries a build provenance attestation for each binary, in addition to `SHA256SUMS.txt`. Older
+releases may have none. Verify a downloaded file with the GitHub CLI:
 
 ```bash
 gh attestation verify pfw-windows-x86_64.exe --repo baliestri/pinentry-for-windows
 ```
 
-The release workflow also Authenticode-signs the two Windows executables. Releases published before that change are
-unsigned, and the Linux binaries are never signed this way. Check the signature in PowerShell:
+The two Windows executables are also signed with Authenticode; those of older releases may not be. The Linux binaries
+are never signed this way. Check the signature in PowerShell:
 
 ```powershell
 Get-AuthenticodeSignature .\pfw-windows-x86_64.exe | Format-List Status, SignerCertificate, TimeStamperCertificate
