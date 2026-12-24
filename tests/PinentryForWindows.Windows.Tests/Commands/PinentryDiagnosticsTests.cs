@@ -39,13 +39,28 @@ public sealed class PinentryDiagnosticsTests {
   [InlineData(" --enable-ssh-agent --ssh-agent-pipe \"openssh-ssh-agent\"", true)]
   public void Autostart_with_2x_forwarding_options_is_reported_with_a_fix(string options, bool hasLocations) {
     var command = BrokerProcessManager.FormatAutostartCommand(_executable, BROKER_DIRECTORY) + options;
-    var check = PinentryDiagnostics.AutostartCheck(command, _executable);
-    Assert.Equal(DoctorSeverity.Warn, check.Severity);
-    Assert.StartsWith("the broker autostart entry still has forwarding options from 2.x", check.Details,
-      StringComparison.Ordinal);
-    Assert.Contains("pfw module install tunnel", check.Details, StringComparison.Ordinal);
-    Assert.Equal(hasLocations, check.Details.Contains("pfw tunnel enable gpg --socket", StringComparison.Ordinal));
-    Assert.NotNull(check.FixAsync);
+    foreach (var tunnelInstalled in new[] { false, true }) {
+      var check = PinentryDiagnostics.AutostartCheck(command, _executable, tunnelInstalled);
+      Assert.Equal(DoctorSeverity.Warn, check.Severity);
+      Assert.StartsWith("the broker autostart entry still has forwarding options from 2.x", check.Details,
+        StringComparison.Ordinal);
+      // Someone who already installed the module must not be told to install it.
+      Assert.Equal(!tunnelInstalled,
+        check.Details.Contains("pfw module install tunnel", StringComparison.Ordinal));
+      Assert.Equal(tunnelInstalled, check.Details.Contains("pfw doctor --fix", StringComparison.Ordinal));
+      Assert.Equal(hasLocations, check.Details.Contains("pfw tunnel enable gpg --socket", StringComparison.Ordinal));
+      Assert.NotNull(check.FixAsync);
+    }
+  }
+
+  [Fact]
+  public void Approvals_from_2x_are_shown_until_they_become_grants() {
+    Assert.Equal("grants: none", PinentryDiagnostics.DescribeGrants([], []));
+    Assert.Equal("grants: a/1, b/1", PinentryDiagnostics.DescribeGrants(["a/1", "b/1"], []));
+    Assert.Equal("grants: none; approved in 2.x: a/1, b/1 (converted when the broker starts)",
+      PinentryDiagnostics.DescribeGrants([], ["a/1", "b/1"]));
+    Assert.Equal("grants: a/1; approved in 2.x: b/1 (converted when the broker starts)",
+      PinentryDiagnostics.DescribeGrants(["a/1"], ["b/1"]));
   }
 
   [Fact]

@@ -123,6 +123,13 @@ internal sealed class ClientRegistry(string clientsDirectory) {
   public bool HasGrant(string fingerprint, string alpn)
     => IsFingerprint(fingerprint) && ReadGrants(fingerprint).Contains(alpn, StringComparer.Ordinal);
 
+  /// <summary>
+  ///   The protocols of this client that <see cref="MigrateLegacyApprovals()" /> would turn into grants. Changes nothing.
+  /// </summary>
+  public IReadOnlyList<string> PendingLegacyApprovals(PairedClient client)
+    => _legacyApprovals.Where(approval => File.Exists(PathFor(client.Fingerprint, approval.Extension)))
+      .Select(static approval => approval.Protocol).Except(client.Grants, StringComparer.Ordinal).ToArray();
+
   /// <summary>Turns the per-kind approval files of releases before 3.0.0 into grants. Safe to run again.</summary>
   public int MigrateLegacyApprovals() {
     if (!Directory.Exists(clientsDirectory)) {

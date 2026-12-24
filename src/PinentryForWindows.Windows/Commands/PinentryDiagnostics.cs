@@ -99,7 +99,7 @@ internal static class PinentryDiagnostics {
         return Task.CompletedTask;
       });
 
-    AddClientChecks(checks, clients);
+    AddClientChecks(checks, identity.Clients, clients);
     if (clients.Count > 0 &&
         await WslDistributions.ListAsync(ct).ConfigureAwait(false) is { } installed) {
       checks.AddRange(MissingDistributionChecks(clients, installed));
@@ -122,12 +122,19 @@ internal static class PinentryDiagnostics {
     }
   }
 
-  private static void AddClientChecks(List<DoctorFinding> checks, IReadOnlyList<PairedClient> clients) {
-    foreach (var client in clients) {
-      var grants = client.Grants.Count == 0 ? "none" : string.Join(", ", client.Grants);
+  private static void AddClientChecks(List<DoctorFinding> checks, ClientRegistry registry,
+    IReadOnlyList<PairedClient> clients) {
+    foreach (var client in clients)
       AddCertificateCheck(checks, $"client {client.Origin}", client.Expiry, ErrorCode.RelayCertificateExpired,
-        detailSuffix: $"; grants: {grants}");
-    }
+        detailSuffix: $"; {DescribeGrants(client.Grants, registry.PendingLegacyApprovals(client))}");
+  }
+
+  /// <summary>Names the approvals from 2.x too, so that they do not look lost before the broker converts them.</summary>
+  internal static string DescribeGrants(IReadOnlyList<string> grants, IReadOnlyList<string> pending) {
+    var description = "grants: " + (grants.Count == 0 ? "none" : string.Join(", ", grants));
+    return pending.Count == 0
+      ? description
+      : $"{description}; approved in 2.x: {string.Join(", ", pending)} (converted when the broker starts)";
   }
 
   /// <summary>Pairings whose <c>wsl:</c> distribution is no longer registered in WSL.</summary>
@@ -166,10 +173,14 @@ internal static class PinentryDiagnostics {
         "stopped (start with: pfw broker start)"));
     }
 
-    checks.Add(AutostartCheck(BrokerProcessManager.GetAutostartCommand(), Environment.ProcessPath));
+    // Listing never throws; a damaged module is reported by its own check.
+    var tunnelInstalled = WindowsModules.CreateCatalog().List()
+      .Any(static listing => listing is { Name: "tunnel", Module: not null });
+    checks.Add(AutostartCheck(BrokerProcessManager.GetAutostartCommand(), Environment.ProcessPath, tunnelInstalled));
   }
 
-  internal static DoctorFinding AutostartCheck(string? autostart, string? currentExecutable) {
+  internal static DoctorFinding AutostartCheck(string? autostart, string? currentExecutable,
+    bool tunnelInstalled = false) {
     if (autostart is null) {
       return new DoctorFinding("WSL2 BRIDGE", "autostart", DoctorSeverity.Info, "not configured");
     }
@@ -196,7 +207,9 @@ internal static class PinentryDiagnostics {
       var directory = BrokerProcessManager.AutostartDirectory(autostart, currentExecutable) ??
                       BrokerProcessManager.DefaultBrokerDirectory;
       var details = "the broker autostart entry still has forwarding options from 2.x; the tunnel module does that " +
-                    "now. To keep forwarding, install it before the repair: pfw module install tunnel";
+                    (tunnelInstalled
+                      ? "now. To forward the same agents with it, run: pfw doctor --fix"
+                      : "now. To keep forwarding, install it before the repair: pfw module install tunnel");
       if (BrokerCommand.HasLegacyLocations(autostart)) {
         details += ". A custom socket or pipe is not carried over; set it with 'pfw tunnel enable gpg --socket' or " +
                    "'pfw tunnel enable ssh --pipe'";
