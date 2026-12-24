@@ -228,13 +228,18 @@ internal sealed partial class TunnelService(TunnelConfigStore store, string stat
   }
 
   private void WriteSshHint(IReadOnlyList<TunnelTarget> targets) {
-    if (!targets.Contains(TunnelTarget.Ssh)) {
+    var socket = SocketFor(TunnelTarget.Ssh);
+    if (!targets.Contains(TunnelTarget.Ssh) ||
+        !NeedsSshHint(socket, Environment.GetEnvironmentVariable("SSH_AUTH_SOCK"))) {
       return;
     }
 
     Console.WriteLine("To use the Windows SSH keys, add this line to your shell profile:");
-    Console.WriteLine($"  export SSH_AUTH_SOCK=\"{SocketFor(TunnelTarget.Ssh)}\"");
+    Console.WriteLine($"  export SSH_AUTH_SOCK=\"{socket}\"");
   }
+
+  internal static bool NeedsSshHint(string socket, string? sshAuthSock)
+    => !string.Equals(socket, sshAuthSock, StringComparison.Ordinal);
 
   private IReadOnlyList<TunnelTarget> Choose(IReadOnlyList<TunnelTarget> targets) {
     var chosen = targets.Count > 0 ? targets.Distinct().Order().ToArray() : store.Load().EnabledTargets();

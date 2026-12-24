@@ -152,8 +152,8 @@ and removes the sockets when it exits normally.
 
 ### Point `ssh` at the tunnel
 
-Skip this if you only use `gpg`. Starting the tunnel or installing the service prints the line to add to your shell
-profile, for example:
+Skip this if you only use `gpg`. Unless `SSH_AUTH_SOCK` is already right, starting the tunnel or installing the service
+prints the line to add to your shell profile, for example:
 
 ```bash
 export SSH_AUTH_SOCK="/run/user/1000/pfw/S.ssh-agent"

@@ -33,6 +33,17 @@ public sealed class TunnelServiceTests {
     }
   }
 
+  [Theory]
+  [InlineData(null, true)]
+  [InlineData("", true)]
+  [InlineData("/tmp/other-agent", true)]
+  [InlineData("/run/user/1000/pfw/S.ssh-agent", false)]
+  public void Ssh_hint_is_left_out_when_the_variable_is_already_right(string? sshAuthSock, bool shown) {
+    if (OperatingSystem.IsLinux()) {
+      Assert.Equal(shown, TunnelService.NeedsSshHint("/run/user/1000/pfw/S.ssh-agent", sshAuthSock));
+    }
+  }
+
   [Fact]
   public async Task Record_of_a_tunnel_that_is_gone_is_removed() {
     if (OperatingSystem.IsLinux()) {
