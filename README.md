@@ -147,6 +147,8 @@ called `pfw`; the commands below say which side each one runs on.
    ubi --project baliestri/pinentry-for-windows --exe pfw --in ~/.local/bin
    ```
 
+   To let Nix manage the `tunnel` module too, or on NixOS, see [Modules from Nix](wiki/modules.md#modules-from-nix).
+
    Then initialize the Linux-only relay identity under `~/.config/PinentryForWindows/relay` (`0700` dir, `0600` key) and
    note the printed path to the public `client.cer`:
 
@@ -527,8 +529,8 @@ password.
 
 ## Verify a release
 
-Every 3.x release carries a build provenance attestation for each binary, in addition to `SHA256SUMS.txt`. Older
-releases may have none. Verify a downloaded file with the GitHub CLI:
+Every 3.x release of `pfw`, and every release of a module, carries a build provenance attestation for each file listed
+in its `SHA256SUMS.txt`. Older releases may have none. Verify a downloaded file with the GitHub CLI:
 
 ```bash
 gh attestation verify pfw-windows-x86_64.exe --repo baliestri/pinentry-for-windows
