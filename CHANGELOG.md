@@ -1,5 +1,83 @@
 # Pinentry For Windows Changelog
 
+## [3.0.0](https://github.com/baliestri/pinentry-for-windows/compare/v2.3.1..v3.0.0) - 2026-12-24
+
+### ⛰️  Features
+
+- *(broker)* Hand granted module protocols to their module process - ([00039f5](https://github.com/baliestri/pinentry-for-windows/commit/00039f58817ff2e443b60c64b9b1050fab7f2ea8))
+- *(broker)* [**breaking**] Serve only pinentry and accept 2.x forwarding flags as no-ops - ([aa934d6](https://github.com/baliestri/pinentry-for-windows/commit/aa934d6f808518f61a58b35bb645e0994b49ae6c))
+- *(cli)* Add a shared doctor registry and module doctor reports - ([0cb7963](https://github.com/baliestri/pinentry-for-windows/commit/0cb7963193b029a3af221fed4e7459053d5a7f81))
+- *(cli)* Add pfw module install, update, list and remove - ([968d4fb](https://github.com/baliestri/pinentry-for-windows/commit/968d4fb3e0019436993434382322c01257f2618f))
+- *(cli)* Install, update and remove verified modules atomically - ([ecd19e1](https://github.com/baliestri/pinentry-for-windows/commit/ecd19e19d0c7f289e19275fa987d282d8594eba9))
+- *(cli)* Run installed modules as pfw subcommands - ([c69547b](https://github.com/baliestri/pinentry-for-windows/commit/c69547b6e330631cc669c032d5d6200cd15e243a))
+- *(cli)* Discover and validate installed modules - ([62def11](https://github.com/baliestri/pinentry-for-windows/commit/62def11296fe85ebebe2041ee71dfcfcf7beb6bf))
+- *(client)* [**breaking**] List and remove paired clients and grant protocols per client - ([ec143de](https://github.com/baliestri/pinentry-for-windows/commit/ec143defd8c368330e557eb3fd34b14b3e7a88ac))
+- *(contracts)* Add the module manifest, release, doctor report and contract version - ([258564f](https://github.com/baliestri/pinentry-for-windows/commit/258564f37578c69b35337b7f02734053df4cd6ae))
+- *(doctor)* Move 2.x forwarding options to the tunnel module - ([b273ba5](https://github.com/baliestri/pinentry-for-windows/commit/b273ba537ea0e21aba4667ba1696ac38231b5161))
+- *(errors)* Add PFW409 and the 7xx module codes - ([e273bed](https://github.com/baliestri/pinentry-for-windows/commit/e273bed45eb42e92bcd4c3f5e624ce7fd5acdec1))
+- *(linux)* Open module channels to the broker with pfw --channel - ([51963e3](https://github.com/baliestri/pinentry-for-windows/commit/51963e31ee47df6fe41f7e2c2b8410f0e072f80f))
+- *(nix)* Package pfw and the tunnel module, alone or together - ([6099ecd](https://github.com/baliestri/pinentry-for-windows/commit/6099ecd2e2be2d7942cc3e042c9340d1d2572e7d))
+- *(relay)* [**breaking**] Remove agent forwarding from the Linux binary and flag 2.x leftovers - ([d46e268](https://github.com/baliestri/pinentry-for-windows/commit/d46e268eb6617013f4155d5cd0503361dc5d2761))
+- *(tunnel)* Report the state of the tunnel in pfw doctor - ([956a637](https://github.com/baliestri/pinentry-for-windows/commit/956a637385e5caa6e2f71fd92e59572340359bed))
+- *(windows)* Verify the Authenticode signature and publisher of modules - ([58c782b](https://github.com/baliestri/pinentry-for-windows/commit/58c782b98f80a31444a6b08d8b3f0cc311ade9f9))
+
+### 🐛 Bug Fixes
+
+- *(doctor)* Show pending 2.x approvals and the right autostart step - ([b95c47a](https://github.com/baliestri/pinentry-for-windows/commit/b95c47a0965f6c28bfb65e5874190db71a7e68f3))
+- *(errors)* Point PFW212 at client remove - ([7e7c4e1](https://github.com/baliestri/pinentry-for-windows/commit/7e7c4e18272a2e648a04791616c578e06dccf052))
+- *(nix)* Build with the pinned .NET SDK and skip development tools - ([89caeed](https://github.com/baliestri/pinentry-for-windows/commit/89caeeda87981980554702554a5498536241c435))
+- *(relay)* Recognise the 2.x installer's pfw-relay-linux-<arch> path as legacy - ([12ad86d](https://github.com/baliestri/pinentry-for-windows/commit/12ad86d5329d7eed2346fd3a4f0c6af3650472d3))
+- *(release)* Set the Nix package version on each release - ([e223dd0](https://github.com/baliestri/pinentry-for-windows/commit/e223dd0da804f077b843e0d55eb9d1c20d5234b3))
+- *(tests)* Pass the client origin as one argument in the bridge test - ([b156108](https://github.com/baliestri/pinentry-for-windows/commit/b156108034dd533ca899b6d310a31d8d3759d892))
+- *(tunnel)* Print the SSH_AUTH_SOCK line only when it is needed - ([6de09b4](https://github.com/baliestri/pinentry-for-windows/commit/6de09b41c22d7dd9f1677edfa1058ff235c2c7ce))
+
+### 🚜 Refactor
+
+- *(cli)* Share the console, error reporter and command registry in a Cli project - ([e2bb288](https://github.com/baliestri/pinentry-for-windows/commit/e2bb288f2d776223e0a0d0a37d33f2f8eae22aee))
+- *(doctor)* Run the Windows and Linux doctors on the shared registry - ([9f03a46](https://github.com/baliestri/pinentry-for-windows/commit/9f03a46bd0e8815015a05668e2674cb533b82795))
+- *(errors)* Move the error catalog to Contracts with owners and retired codes - ([9da15cb](https://github.com/baliestri/pinentry-for-windows/commit/9da15cb42873cedba8bcc963f2d99f95d575ee95))
+- Resolve the remaining code inspection findings - ([34f12e6](https://github.com/baliestri/pinentry-for-windows/commit/34f12e69bd1f84ba830e9f306ada5c5ceb4cacc7))
+- [**breaking**] Rename projects to Windows and Linux and pfw-relay to pfw - ([0b8e203](https://github.com/baliestri/pinentry-for-windows/commit/0b8e2035109c8fb86f446bb19406da7cf4832d1e))
+
+### 📚 Documentation
+
+- *(modules)* Document module installation, dispatch, sessions and doctor reports - ([7c97273](https://github.com/baliestri/pinentry-for-windows/commit/7c972730db188ed0858aa4d7b6d871bd6025a17f))
+- *(readme)* Say that the setup shortcuts follow main - ([50907a5](https://github.com/baliestri/pinentry-for-windows/commit/50907a5b2eca3a87544b6098a1fff7369ffcc528))
+- *(readme)* Drop the lean-pinentry intro paragraph - ([bce5416](https://github.com/baliestri/pinentry-for-windows/commit/bce541685964e943bcc21e160ebb3871cfc69269))
+- *(release)* Explain releases per component and modules from Nix - ([5271c08](https://github.com/baliestri/pinentry-for-windows/commit/5271c08590346e36c37ca1f26df9fcb4904c1969))
+- *(tunnel)* Add a tunnel guide and a migration guide from 2.x - ([ea5b6fc](https://github.com/baliestri/pinentry-for-windows/commit/ea5b6fc0c61109c662a9a87558232fdc4fea4428))
+- Describe pfw 3.0 as a lean pinentry and the client commands - ([3b4341e](https://github.com/baliestri/pinentry-for-windows/commit/3b4341e680c74061a47866597e56d9da5aa18c16))
+
+### 🎨 Styling
+
+- *(naming)* Require _camelCase for private static readonly fields - ([c2b3bd6](https://github.com/baliestri/pinentry-for-windows/commit/c2b3bd65dc61dd8edd40e863121b5245c9636886))
+- *(scripts)* Resolve PSScriptAnalyzer findings in PowerShell scripts - ([3096f62](https://github.com/baliestri/pinentry-for-windows/commit/3096f62701c31c70019b87612afa73843a50312f))
+- *(scripts)* Format shell scripts with shfmt and satisfy shellcheck - ([d7204a9](https://github.com/baliestri/pinentry-for-windows/commit/d7204a99c8b6618a026ff28e78c030ab9f18e8da))
+- Format the code base with the updated editorconfig - ([954c5ac](https://github.com/baliestri/pinentry-for-windows/commit/954c5ace8be4c37b4c59f993a2cae4bae970f1e7))
+
+### 🧪 Testing
+
+- *(core)* Cover protocol commands without prompts - ([320e661](https://github.com/baliestri/pinentry-for-windows/commit/320e661a2d857127da370c4325ab20cebcff7147))
+
+### ⚙️ Miscellaneous Tasks
+
+- *(dependabot)* Group nuget updates and check them monthly - ([344a4ba](https://github.com/baliestri/pinentry-for-windows/commit/344a4ba76fd4dc13d5f249d3ef2d94cfa849b077))
+- *(release)* Release pfw and the tunnel module on their own - ([9b2f05a](https://github.com/baliestri/pinentry-for-windows/commit/9b2f05ace797c743ecf76bdd357cea74be0155e6))
+- *(release)* Describe each component and assemble its release files - ([a93c50b](https://github.com/baliestri/pinentry-for-windows/commit/a93c50bd0bdfef22d7cb8db6080877f557dc75bb))
+- *(scoop)* Update manifest for v2.3.1 - ([453696a](https://github.com/baliestri/pinentry-for-windows/commit/453696ac91cd6564661f6b678978c4ddc88d1c31))
+- *(validate)* Publish the tunnel module and run it with pfw - ([f7e1801](https://github.com/baliestri/pinentry-for-windows/commit/f7e180189f7a5c1e48f94e3c3dee317057f58104))
+- *(validate)* Run the Contracts and Cli tests on Linux - ([44c07b7](https://github.com/baliestri/pinentry-for-windows/commit/44c07b71dccb78d73ba6d6161ebd63af559b2fba))
+
+### Build
+
+- *(deps)* Update Microsoft.DotNet.ILCompiler and ILLink to 10.0.16 - ([ccb0db9](https://github.com/baliestri/pinentry-for-windows/commit/ccb0db919d27e6669bb17817d07eeec97241c0ba))
+- *(release)* [**breaking**] Publish the Linux binary as pfw-linux-<arch> - ([9a1c5ef](https://github.com/baliestri/pinentry-for-windows/commit/9a1c5ef9702baf7f0237e9b54293facb676b9a09))
+- *(sdk)* Pin the .NET SDK to 10.0.405 - ([da6d4cb](https://github.com/baliestri/pinentry-for-windows/commit/da6d4cb5d5a438d05fd828ad6afea6fbac8534c1))
+- *(tools)* Pin the ReSharper CLI tool manifest - ([c8780ac](https://github.com/baliestri/pinentry-for-windows/commit/c8780ac4c2558abadbc2ed01df405ceaef383a97))
+- *(tunnel)* Add the tunnel module project - ([3ae2f29](https://github.com/baliestri/pinentry-for-windows/commit/3ae2f296b48137513a690a1dbe2bffc3ed8ebfe7))
+- *(version)* Resolve versions from release input or project tags - ([9040d68](https://github.com/baliestri/pinentry-for-windows/commit/9040d68b678f04f112ac2d79d895195d5e22e8ed))
+- Run repository tasks with mise and move CI scripts to .github - ([47bf377](https://github.com/baliestri/pinentry-for-windows/commit/47bf3770c26d74fb22bc98390cc6e6617ce8e33f))
+
 ## [2.3.1](https://github.com/baliestri/pinentry-for-windows/compare/v2.3.0..v2.3.1) - 2026-12-16
 
 ### 🐛 Bug Fixes
