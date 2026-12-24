@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using Microsoft.Win32;
 using PinentryForWindows.Cli.Commands;
 using PinentryForWindows.Cli.Doctor;
+using PinentryForWindows.Cli.Modules;
 using PinentryForWindows.Contracts.Errors;
 using PinentryForWindows.Windows.Broker;
 using PinentryForWindows.Windows.Cache;
@@ -194,14 +195,16 @@ internal static class PinentryDiagnostics {
         BrokerCommand.HasLegacyFlags(autostart)) {
       var directory = BrokerProcessManager.AutostartDirectory(autostart, currentExecutable) ??
                       BrokerProcessManager.DefaultBrokerDirectory;
-      return new DoctorFinding("WSL2 BRIDGE", "autostart", DoctorSeverity.Warn,
-        "the broker autostart entry still has forwarding options from 2.x",
-        "Rewrite HKCU broker autostart entry without the forwarding options",
-        _ =>
-        {
-          BrokerProcessManager.EnableAutostart(directory);
-          return Task.CompletedTask;
-        });
+      var details = "the broker autostart entry still has forwarding options from 2.x; the tunnel module does that " +
+                    "now. To keep forwarding, install it before the repair: pfw module install tunnel";
+      if (BrokerCommand.HasLegacyLocations(autostart)) {
+        details += ". A custom socket or pipe is not carried over; set it with 'pfw tunnel enable gpg --socket' or " +
+                   "'pfw tunnel enable ssh --pipe'";
+      }
+
+      return new DoctorFinding("WSL2 BRIDGE", "autostart", DoctorSeverity.Warn, details,
+        "Rewrite HKCU broker autostart entry and forward the same agents with the tunnel module, if installed",
+        token => MoveForwardingAsync(BrokerCommand.LegacyTargets(autostart), directory, token));
     }
 
     Func<CancellationToken, Task>? fixAutostart = valid
@@ -215,6 +218,35 @@ internal static class PinentryDiagnostics {
       valid ? "configured in HKCU Run" : $"points to missing executable ({exePath})",
       valid ? null : "Disable broken HKCU broker autostart entry",
       fixAutostart, valid ? null : ErrorCode.AutostartEntryInvalid);
+  }
+
+  /// <summary>
+  ///   Enables the targets in the tunnel module, or gives <see langword="false" /> when it is not installed.
+  /// </summary>
+  internal static async Task<bool> TryEnableTargetsAsync(IReadOnlyList<string> targets,
+    Func<string[], CancellationToken, Task<int?>> runTunnel, CancellationToken ct) {
+    foreach (var target in targets)
+      switch (await runTunnel(["enable", target], ct).ConfigureAwait(false)) {
+        case null:
+          return false;
+        case not 0:
+          throw new CodedException(ErrorCode.FileAccessFailed, "the tunnel module could not enable forwarding");
+      }
+
+    return true;
+  }
+
+  /// <summary>The entry is rewritten last: after a failure it still names what to forward.</summary>
+  private static async Task MoveForwardingAsync(IReadOnlyList<string> targets, string brokerDirectory,
+    CancellationToken ct) {
+    var modules = new ModuleDispatcher(WindowsModules.CreateCatalog(), WindowsModules.CorePath, ChildProcessGate.Start);
+    var enabled = await TryEnableTargetsAsync(targets, (args, token) => modules.TryRunAsync("tunnel", args, token), ct)
+      .ConfigureAwait(false);
+    BrokerProcessManager.EnableAutostart(brokerDirectory);
+    if (!enabled) {
+      Console.WriteLine("The tunnel module is not installed, so nothing is forwarded. To forward the same agents: " +
+                        $"pfw module install tunnel, then {string.Join(" and ", targets.Select(static target => $"pfw tunnel enable {target}"))}");
+    }
   }
 
   private static void AddCertificateCheck(List<DoctorFinding> checks, string name, DateTime expiry,
