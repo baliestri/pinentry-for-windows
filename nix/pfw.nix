@@ -1,15 +1,17 @@
 {
   lib,
   buildDotnetModule,
+  callPackage,
   dotnetCorePackages,
   src ? ../.,
   version ? "2.3.1",
   commitSha ? "0000000",
   commitDate ? "unknown",
+  availableModules ? { },
 }:
 
-buildDotnetModule {
-  pname = "pfw-relay";
+buildDotnetModule (finalAttrs: {
+  pname = "pfw";
   inherit version src;
 
   projectFile = "src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj";
@@ -20,9 +22,10 @@ buildDotnetModule {
 
   executables = [ "pfw" ];
 
-  # gpg-agent must start this wrapper: the program inside it cannot find the .NET runtime by itself.
+  # gpg-agent must start this wrapper: the program inside it cannot find the .NET runtime by itself. It is a default
+  # because withModules adds an outer wrapper, which then is the one to start.
   makeWrapperArgs = [
-    "--set"
+    "--set-default"
     "PFW_RELAY_LAUNCHER"
     "${placeholder "out"}/bin/pfw"
   ];
@@ -46,6 +49,14 @@ buildDotnetModule {
     "-p:CommitDate=${commitDate}"
   ];
 
+  # pfw.withModules (m: [ m.tunnel ]) is this pfw with modules that Nix updates and removes.
+  passthru.withModules =
+    select:
+    callPackage ./with-modules.nix {
+      pfw = finalAttrs.finalPackage;
+      modules = select availableModules;
+    };
+
   meta = with lib; {
     description = "WSL2 pinentry for Pinentry for Windows (pfw)";
     homepage = "https://github.com/baliestri/pinentry-for-windows";
@@ -56,4 +67,4 @@ buildDotnetModule {
     ];
     mainProgram = "pfw";
   };
-}
+})

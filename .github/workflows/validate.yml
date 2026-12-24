@@ -307,3 +307,19 @@ jobs:
           path: ${{ runner.temp }}/artifacts
           if-no-files-found: error
           compression-level: 0
+
+  nix:
+    name: Nix packages
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: Build pfw and the tunnel module, and run them together
+        run: nix flake check --print-build-logs
