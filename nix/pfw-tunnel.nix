@@ -4,7 +4,7 @@
   dotnetCorePackages,
   jq,
   src ? ../.,
-  version ? "0.0.0",
+  version ? "1.0.0",
   commitSha ? "0000000",
   commitDate ? "unknown",
 }:
