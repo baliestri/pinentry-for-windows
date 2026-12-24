@@ -144,6 +144,28 @@ public sealed class ClientRegistryTests : IDisposable {
   }
 
   [Fact]
+  public void Legacy_approvals_are_pending_until_they_are_migrated() {
+    var fingerprint = Pair("wsl:archlinux");
+    var registry = new ClientRegistry(_directory);
+    var client = registry.Resolve("wsl:archlinux");
+    Assert.Empty(registry.PendingLegacyApprovals(client));
+
+    File.WriteAllText(Path.Combine(_directory, fingerprint + ".agent-extra"), "gpg-agent-extra\n");
+    File.WriteAllText(Path.Combine(_directory, fingerprint + ".ssh-agent"), "ssh-agent\n");
+    Assert.Equal([KnownProtocols.GPG_AGENT_EXTRA, KnownProtocols.SSH_AGENT],
+      registry.PendingLegacyApprovals(client));
+
+    // One that is already a grant is not announced twice, and looking changes nothing.
+    registry.Grant(client, KnownProtocols.SSH_AGENT);
+    Assert.Equal([KnownProtocols.GPG_AGENT_EXTRA],
+      registry.PendingLegacyApprovals(registry.Resolve("wsl:archlinux")));
+    Assert.True(File.Exists(Path.Combine(_directory, fingerprint + ".agent-extra")));
+
+    registry.MigrateLegacyApprovals();
+    Assert.Empty(registry.PendingLegacyApprovals(registry.Resolve("wsl:archlinux")));
+  }
+
+  [Fact]
   public void Remove_all_also_deletes_pairings_whose_certificate_is_damaged() {
     var fingerprint = Pair("wsl:archlinux");
     File.WriteAllText(Path.Combine(_directory, fingerprint + ".cer"), "damaged");
