@@ -1,10 +1,15 @@
 name: Rehearse release signing
 
 # Builds the release binaries and signs them exactly as a release would, but
-# creates no tag, branch or release. The signed executables stay as run artifacts.
+# creates no tag, branch or release. The files that it would publish stay as the release-files run artifact.
 on:
   workflow_dispatch:
     inputs:
+      component:
+        description: What to build and sign
+        required: true
+        type: choice
+        options: [pfw, tunnel]
       version:
         description: Unpublished version to build (vMAJOR.MINOR.PATCH)
         required: true
@@ -25,7 +30,7 @@ jobs:
     uses: ./.github/workflows/validate.yml
     with:
       source_ref: ${{ github.sha }}
-      release_tag: ${{ inputs.version }}
+      release_tag: ${{ inputs.component == 'pfw' && inputs.version || format('{0}/{1}', inputs.component, inputs.version) }}
       upload_assets: true
 
   sign:
@@ -34,4 +39,17 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/sign.yml
+    with:
+      binary: ${{ inputs.component == 'pfw' && 'pfw' || format('pfw-{0}', inputs.component) }}
     secrets: inherit
+
+  assemble:
+    name: Assemble release files
+    needs: sign
+    permissions:
+      contents: read
+    uses: ./.github/workflows/assemble.yml
+    with:
+      component: ${{ inputs.component }}
+      version: ${{ inputs.version }}
+      source_ref: ${{ github.sha }}
