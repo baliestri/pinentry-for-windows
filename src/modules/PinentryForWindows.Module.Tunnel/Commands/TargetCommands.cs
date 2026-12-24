@@ -46,7 +46,7 @@ internal static class TargetCommands {
     Console.WriteLine($"The tunnel now forwards {target.Name()}.");
     Console.WriteLine(OperatingSystem.IsWindows()
       ? $"Each WSL2 client still needs permission: pfw tunnel allow <client> {target.Name()}"
-      : "Restart the tunnel to apply it: pfw tunnel stop, then pfw tunnel start (or restart its service).");
+      : TunnelSetup.RESTART_HINT);
     return 0;
   }
 

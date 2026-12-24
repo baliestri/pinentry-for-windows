@@ -40,6 +40,13 @@ public sealed class TunnelProcessTests {
     }
   }
 
+  [Fact]
+  public async Task Configure_keeps_the_answers_without_a_terminal() {
+    if (OperatingSystem.IsLinux()) {
+      await InHomeAsync(ConfigureAsync);
+    }
+  }
+
   [Theory]
   [InlineData(1, "start")]
   [InlineData(1, "run")]
@@ -48,6 +55,8 @@ public sealed class TunnelProcessTests {
   [InlineData(2, "start", "other")]
   [InlineData(2, "status", "ssh")]
   [InlineData(2, "service")]
+  [InlineData(0, "configure")]
+  [InlineData(2, "configure", "ssh")]
   public async Task Nothing_enabled_and_nothing_running(int exitCode, params string[] args) {
     if (OperatingSystem.IsLinux()) {
       await InHomeAsync(async (home, ct) =>
@@ -99,6 +108,22 @@ public sealed class TunnelProcessTests {
     Assert.Equal(1, second.ExitCode);
     Assert.Contains("PFW507", second.Error, StringComparison.Ordinal);
     Assert.Equal(before, await PfwTunnelAsync(home, ct, "status").ConfigureAwait(false));
+  }
+
+  [SupportedOSPlatform("linux")]
+  private static async Task ConfigureAsync(string home, CancellationToken ct) {
+    Assert.Equal(0, (await PfwTunnelAsync(home, ct, "enable", "ssh").ConfigureAwait(false)).ExitCode);
+    var stopped = await PfwTunnelAsync(home, ct, "configure").ConfigureAwait(false);
+    Assert.Equal(0, stopped.ExitCode);
+    Assert.Contains("gpg: disabled", stopped.Output, StringComparison.Ordinal);
+    Assert.Contains("ssh: enabled", stopped.Output, StringComparison.Ordinal);
+    Assert.Contains("Start it with: pfw tunnel start", stopped.Output, StringComparison.Ordinal);
+    Assert.False(Directory.Exists(Path.Combine(home, ".config", "systemd")));
+
+    Assert.Equal(0, (await PfwTunnelAsync(home, ct, "start").ConfigureAwait(false)).ExitCode);
+    var running = await PfwTunnelAsync(home, ct, "configure").ConfigureAwait(false);
+    Assert.Equal(0, running.ExitCode);
+    Assert.Contains("Restart the tunnel to apply it", running.Output, StringComparison.Ordinal);
   }
 
   [SupportedOSPlatform("linux")]

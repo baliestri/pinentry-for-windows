@@ -3,13 +3,15 @@
 
 using System.Runtime.Versioning;
 using PinentryForWindows.Cli.Commands;
+using PinentryForWindows.Cli.Terminal;
 using PinentryForWindows.Module.Tunnel.Commands;
+using PinentryForWindows.Module.Tunnel.Config;
 
 namespace PinentryForWindows.Module.Tunnel.Linux;
 
 [SupportedOSPlatform("linux")]
 internal static class LinuxCommands {
-  public static IEnumerable<ICliCommand> Create(TunnelService service) {
+  public static IEnumerable<ICliCommand> Create(TunnelConfigStore store, TunnelService service) {
     yield return Targeted("start", "Start the tunnel in the background", service.StartAsync);
     yield return Targeted("stop", "Stop the tunnel, or only some of its targets",
       (targets, ct) => StopAsync(service, targets, ct));
@@ -28,6 +30,10 @@ internal static class LinuxCommands {
         ["status"] => Task.FromResult(ServiceStatus()),
         var _ => Task.FromResult(TunnelCommand.Misuse("service"))
       }, CommandGroup.Platform);
+    yield return new TunnelCommand("configure", "Choose what to forward and connect gpg to it", "[--yes]",
+      (args, ct) => args is [] or ["--yes" or "-y"]
+        ? ConfigureAsync(store, service, args.Length > 0, ct)
+        : Task.FromResult(TunnelCommand.Misuse("configure")));
   }
 
   private static TunnelCommand Targeted(string name, string summary,
@@ -63,6 +69,50 @@ internal static class LinuxCommands {
 
     var stopped = await service.StopAsync(ct).ConfigureAwait(false);
     return remaining.Length == 0 ? stopped : await service.StartAsync(remaining, ct).ConfigureAwait(false);
+  }
+
+  private static async Task<int> ConfigureAsync(TunnelConfigStore store, TunnelService service, bool assumeYes,
+    CancellationToken ct) {
+    var targets = TunnelSetup.ChooseTargets(store, assumeYes).EnabledTargets();
+    if (targets.Contains(TunnelTarget.Gpg)) {
+      await CheckGnuPgAsync(assumeYes, ct).ConfigureAwait(false);
+    }
+
+    if (targets.Count > 0 &&
+        CliOutput.Confirm("Start the tunnel with your session, as a systemd user service?", false, assumeYes)) {
+      return await service.InstallAsync(ct).ConfigureAwait(false);
+    }
+
+    if (service.TryGetRunning(out var _)) {
+      Console.WriteLine(TunnelSetup.RESTART_HINT);
+    }
+    else if (targets.Count > 0) {
+      Console.WriteLine("Start it with: pfw tunnel start");
+    }
+
+    return 0;
+  }
+
+  /// <summary>
+  ///   gpg uses the tunnel only when <c>gpg.conf</c> has <c>no-autostart</c>. Adding it is up to the user, because gpg
+  ///   then stops using the agent of the distribution; moving it from the file where it breaks gpg-agent is offered.
+  /// </summary>
+  private static async Task CheckGnuPgAsync(bool assumeYes, CancellationToken ct) {
+    if (await GnuPgForwarding.TryResolveDirectoryAsync("homedir", ct).ConfigureAwait(false) is not { } home) {
+      return;
+    }
+
+    if (GnuPgForwarding.HasMisplacedNoAutostart(home) &&
+        CliOutput.Confirm("gpg-agent.conf has 'no-autostart', which belongs in gpg.conf. Move it?", true, assumeYes)) {
+      await GnuPgForwarding.MoveNoAutostartAsync(home, ct).ConfigureAwait(false);
+      Console.WriteLine("Moved it. The previous file is next to it, with .pfw-backup in its name.");
+    }
+
+    if (!GnuPgForwarding.IsForwardingMode(home)) {
+      Console.WriteLine(
+        "gpg still uses the agent of this distribution. To use the Windows keys, add 'no-autostart' to " +
+        "gpg.conf before starting the tunnel.");
+    }
   }
 
   private static int Status(TunnelService service) {
