@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;net10.0-windows10.0.26100.0</TargetFrameworks>
+    <!-- Linux builds only net10.0, but restores both targets, as the lock file does. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>pfw-tunnel</AssemblyName>
+    <RootNamespace>PinentryForWindows.Module.Tunnel</RootNamespace>
+    <VersionTagPrefix>tunnel/v</VersionTagPrefix>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <PublishTrimmed>true</PublishTrimmed>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Windows/**" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'windows'" />
+    <Compile Remove="Linux/**" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'" />
+    <None Include="module.template.json" />
+    <Using Include="PinentryForWindows.Module.Tunnel.Linux" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'windows'" />
+    <Using Include="PinentryForWindows.Module.Tunnel.Windows" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../PinentryForWindows.Contracts/PinentryForWindows.Contracts.csproj" />
+    <ProjectReference Include="../../PinentryForWindows.Cli/PinentryForWindows.Cli.csproj" />
+    <PackageReference Include="Spectre.Console" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
+    <PackageReference Include="Microsoft.Windows.CsWin32">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PinentryForWindows.Module.Tunnel.Tests" />
+  </ItemGroup>
+
+  <!-- A module.json for the one runtime published here, so the output can be installed from its directory. -->
+  <Target Name="WriteModuleRelease" AfterTargets="Publish" DependsOnTargets="PfwResolveVersion"
+          Condition="'$(RuntimeIdentifier)' != ''">
+    <PropertyGroup>
+      <_ModuleFile>$(AssemblyName)</_ModuleFile>
+      <_ModuleFile Condition="$(RuntimeIdentifier.StartsWith('win'))">$(AssemblyName).exe</_ModuleFile>
+      <_ContractSource>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../../PinentryForWindows.Contracts/ContractVersion.cs'))</_ContractSource>
+      <_ContractCurrent>$([System.Text.RegularExpressions.Regex]::Match($(_ContractSource), 'CURRENT = (\d+)').Groups[1].Value)</_ContractCurrent>
+    </PropertyGroup>
+    <GetFileHash Files="$(PublishDir)$(_ModuleFile)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_ModuleHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_ModuleJson>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/module.template.json'))</_ModuleJson>
+      <_ModuleJson>$(_ModuleJson.Replace('__VERSION__', '$(Version)').Replace('"__CONTRACT__"', '$(_ContractCurrent)'))</_ModuleJson>
+      <_ModuleJson>$(_ModuleJson.Replace('__RUNTIME__', '$(RuntimeIdentifier)').Replace('__FILE__', '$(_ModuleFile)').Replace('__SHA256__', '$(_ModuleHash.ToLowerInvariant())'))</_ModuleJson>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(PublishDir)module.json" Lines="$(_ModuleJson)" Overwrite="true" />
+  </Target>
+</Project>

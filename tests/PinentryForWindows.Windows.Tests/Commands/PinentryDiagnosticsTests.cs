@@ -34,15 +34,47 @@ public sealed class PinentryDiagnosticsTests {
   }
 
   [Theory]
-  [InlineData(" --enable-gpg-agent")]
-  [InlineData(" --enable-gpg-agent --gpg-extra-socket \"C:\\GnuPG\\S.gpg-agent.extra\"")]
-  [InlineData(" --enable-ssh-agent --ssh-agent-pipe \"openssh-ssh-agent\"")]
-  public void Autostart_with_2x_forwarding_options_is_reported_with_a_fix(string options) {
+  [InlineData(" --enable-gpg-agent", false)]
+  [InlineData(" --enable-gpg-agent --gpg-extra-socket \"C:\\GnuPG\\S.gpg-agent.extra\"", true)]
+  [InlineData(" --enable-ssh-agent --ssh-agent-pipe \"openssh-ssh-agent\"", true)]
+  public void Autostart_with_2x_forwarding_options_is_reported_with_a_fix(string options, bool hasLocations) {
     var command = BrokerProcessManager.FormatAutostartCommand(_executable, BROKER_DIRECTORY) + options;
     var check = PinentryDiagnostics.AutostartCheck(command, _executable);
     Assert.Equal(DoctorSeverity.Warn, check.Severity);
-    Assert.Equal("the broker autostart entry still has forwarding options from 2.x", check.Details);
+    Assert.StartsWith("the broker autostart entry still has forwarding options from 2.x", check.Details,
+      StringComparison.Ordinal);
+    Assert.Contains("pfw module install tunnel", check.Details, StringComparison.Ordinal);
+    Assert.Equal(hasLocations, check.Details.Contains("pfw tunnel enable gpg --socket", StringComparison.Ordinal));
     Assert.NotNull(check.FixAsync);
+  }
+
+  [Fact]
+  public async Task Forwarding_moves_to_the_tunnel_module() {
+    var calls = new List<string>();
+    Assert.True(await PinentryDiagnostics.TryEnableTargetsAsync(["gpg", "ssh"], (args, _) =>
+    {
+      calls.Add(string.Join(' ', args));
+      return Task.FromResult<int?>(0);
+    }, TestContext.Current.CancellationToken));
+    Assert.Equal(["enable gpg", "enable ssh"], calls);
+  }
+
+  [Fact]
+  public async Task Forwarding_does_not_move_without_the_tunnel_module()
+    => Assert.False(await PinentryDiagnostics.TryEnableTargetsAsync(["gpg", "ssh"],
+      static (_, _) => Task.FromResult<int?>(null), TestContext.Current.CancellationToken));
+
+  [Fact]
+  public async Task Failure_of_the_module_stops_the_repair() {
+    var calls = 0;
+    var error = await Assert.ThrowsAsync<CodedException>(() => PinentryDiagnostics.TryEnableTargetsAsync(
+      ["gpg", "ssh"], (_, _) =>
+      {
+        calls++;
+        return Task.FromResult<int?>(1);
+      }, TestContext.Current.CancellationToken));
+    Assert.Equal(ErrorCode.FileAccessFailed, error.Code);
+    Assert.Equal(1, calls);
   }
 
   [Fact]

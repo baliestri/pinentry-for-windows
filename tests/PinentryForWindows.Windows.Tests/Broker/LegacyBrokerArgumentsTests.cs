@@ -34,4 +34,18 @@ public sealed class LegacyBrokerArgumentsTests {
     Assert.True(BrokerCommand.HasLegacyFlags(@"""C:\pfw.exe"" broker run ""C:\b"" --enable-ssh-agent"));
     Assert.False(BrokerCommand.HasLegacyFlags(@"""C:\pfw.exe"" broker run ""C:\b"""));
   }
+
+  [Fact]
+  public void Legacy_autostart_names_the_targets_to_enable() {
+    Assert.Equal(["gpg", "ssh"],
+      BrokerCommand.LegacyTargets(@"""C:\pfw.exe"" broker start ""C:\b"" --enable-gpg-agent --enable-ssh-agent"));
+    Assert.Equal(["ssh"], BrokerCommand.LegacyTargets(@"""C:\pfw.exe"" broker start ""C:\b"" --enable-ssh-agent"));
+    Assert.Empty(BrokerCommand.LegacyTargets(@"""C:\pfw.exe"" broker start ""C:\b"""));
+  }
+
+  [Fact]
+  public void Custom_locations_are_recognized() {
+    Assert.True(BrokerCommand.HasLegacyLocations(@"""C:\pfw.exe"" broker start ""C:\b"" --ssh-agent-pipe ""other"""));
+    Assert.False(BrokerCommand.HasLegacyLocations(@"""C:\pfw.exe"" broker start ""C:\b"" --enable-ssh-agent"));
+  }
 }

@@ -17,7 +17,8 @@ public sealed partial class ErrorCatalogTests {
   private static partial Regex WikiSection { get; }
 
   [GeneratedRegex("--(renew|renew-broker|trust-broker|replace-client|check|enable-gpg-agent|enable-ssh-agent)\\b|" +
-                  "pfw-relay|approve-agent|approve-ssh", RegexOptions.ExplicitCapture, 1000)]
+                  "--gpg-extra-socket|--ssh-agent-pipe|pfw-relay|approve-agent|approve-ssh",
+    RegexOptions.ExplicitCapture, 1000)]
   private static partial Regex RemovedCommand { get; }
 
   [Fact]

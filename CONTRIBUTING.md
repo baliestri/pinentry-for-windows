@@ -24,7 +24,9 @@ The source is grouped by responsibility:
 | `PinentryForWindows.Windows`   | Windows executable: broker, paired clients, cache, and UI. Publishes `pfw.exe`.        |
 | `PinentryForWindows.Linux`     | Linux connection, identity, and certificate validation. Publishes `pfw`.               |
 
-All of them live under `src/`. Each has a test project under `tests/` with the same name plus `.Tests`; the helpers in
+All of them live under `src/`. Each has a test project under `tests/` with the same name plus `.Tests`. Modules are in
+`src/modules/`, with their tests in `tests/modules/`: `PinentryForWindows.Module.Tunnel` publishes `pfw-tunnel` for both
+systems from one project, with what is specific to each in `Windows/` and `Linux/`. The helpers in
 `tests/Shared/` are linked into the test projects that need them. `tests/PinentryForWindows.FakeModule` builds `pfw-fake`,
 a stand-in [module](wiki/modules.md) that the tests install to check dispatch, doctor reports and broker sessions.
 
@@ -36,7 +38,7 @@ workflow renames the two executables to the architecture-suffixed assets listed 
 ## Versions
 
 No version is written in the repository. `build/Versioning.targets` takes it from Git: a build on a `v*` tag gets that
-version, a build after the tag gets the tag plus the commit count and hash (`2.3.1+16.g12ad86d`), and a build without a
+version, a build after the tag gets the tag plus the commit count and hash (`3.0.0+16.g12ad86d`), and a build without a
 matching tag, or outside a Git checkout, gets `0.0.0-dev`. The release workflow passes the version explicitly as
 `ReleaseVersion` (`MAJOR.MINOR.PATCH`). `mise run test:version` checks this in a disposable clone.
 
@@ -89,6 +91,32 @@ mise run test:installers
 ```
 
 Use `publish:arm64` on ARM64. The check of the WSL installer uses a disposable `HOME` and a fake GnuPG executable.
+
+## Build and try the tunnel module
+
+This publishes a local build of the [`tunnel` module](wiki/tunnel.md) for the system you run it on, next to a
+`module.json` for that build:
+
+```bash
+mise run publish:tunnel   # or publish:tunnel:arm64
+```
+
+Install the result with the `pfw` you want to try it with. A local build is not signed, so Windows needs
+`--allow-unverified`; on Linux the checksum in `module.json` is enough:
+
+```powershell
+pfw module install --allow-unverified --path `
+  src\modules\PinentryForWindows.Module.Tunnel\bin\Release\net10.0-windows10.0.26100.0\win-x64\publish\pfw-tunnel.exe
+```
+
+```bash
+pfw module install --path \
+  src/modules/PinentryForWindows.Module.Tunnel/bin/Release/net10.0/linux-x64/publish/pfw-tunnel
+```
+
+On Windows, set `PFW_DATA_DIR` to another directory first to keep your real cache, pairings and modules out of it. The
+automated tests never use your `gpg-agent`, SSH agent or systemd services, so forwarding itself has to be tried by hand
+with the guide of the module.
 
 ## What automated tests do not cover
 

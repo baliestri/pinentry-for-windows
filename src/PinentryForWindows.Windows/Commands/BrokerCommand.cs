@@ -148,6 +148,24 @@ internal sealed class BrokerCommand(ProductInfo product) : ICliCommand {
     => _legacySwitches.Concat(_legacyValues)
       .Any(flag => autostartCommand.Contains(flag, StringComparison.Ordinal));
 
+  /// <summary>Whether an autostart command names a gpg-agent socket or an SSH agent pipe of its own.</summary>
+  internal static bool HasLegacyLocations(string autostartCommand)
+    => _legacyValues.Any(flag => autostartCommand.Contains(flag, StringComparison.Ordinal));
+
+  /// <summary>Targets of the tunnel module that a 2.x autostart command was forwarding.</summary>
+  internal static IReadOnlyList<string> LegacyTargets(string autostartCommand) {
+    var targets = new List<string>();
+    if (autostartCommand.Contains("--enable-gpg-agent", StringComparison.Ordinal)) {
+      targets.Add("gpg");
+    }
+
+    if (autostartCommand.Contains("--enable-ssh-agent", StringComparison.Ordinal)) {
+      targets.Add("ssh");
+    }
+
+    return targets;
+  }
+
   private static void ReportIgnoredLegacy(bool ignored) {
     if (ignored) {
       Console.Error.WriteLine(LEGACY_NOTICE);

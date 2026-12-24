@@ -23,6 +23,7 @@
     <Project Path="src/PinentryForWindows.Core/PinentryForWindows.Core.csproj" />
     <Project Path="src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj" />
     <Project Path="src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj" />
+    <Project Path="src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <File Path="tests/scripts/Measure-PinentryLatency.ps1" />
@@ -37,6 +38,7 @@
     <Project Path="tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj" />
     <Project Path="tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj" />
     <Project Path="tests/PinentryForWindows.Windows.Tests/PinentryForWindows.Windows.Tests.csproj" />
+    <Project Path="tests/modules/PinentryForWindows.Module.Tunnel.Tests/PinentryForWindows.Module.Tunnel.Tests.csproj" />
   </Folder>
   <Folder Name="/Tools/">
     <File Path="tools/setup.ps1" />
