@@ -83,6 +83,8 @@ elevated Hyper-V registration, and the paths of the forwarded sockets.
    pfw configure --activate-pinentry
    ```
 
+   In a flake of your own, replace the package `pfw-relay` with `pfw`. The old name still works in 3.x, with a warning.
+
 3. Check the result. `pfw doctor` warns when `gpg-agent.conf` still names the old program or the 2.x service is still
    installed:
 

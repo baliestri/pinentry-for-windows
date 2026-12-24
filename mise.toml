@@ -49,8 +49,8 @@ description = "Exercise a disposable GnuPG key with a person at the desktop (Win
 run = "pwsh -NoProfile -File tests/scripts/Test-PinentryForWindows.ps1 -IncludeGpgKeyTests -IncludeCacheTests -IncludeDecryptTest"
 
 [tasks."test:version"]
-description = "Check release versions in a disposable clone (needs Bash)"
-run = "bash .github/scripts/test-release-version.sh"
+description = "Check release versions and release files in disposable directories (needs Bash and jq)"
+run = ["bash .github/scripts/test-release-version.sh", "bash .github/scripts/test-release-assets.sh"]
 
 [tasks.inspectcode]
 description = "Run JetBrains InspectCode on modified and new C# files (Windows)"

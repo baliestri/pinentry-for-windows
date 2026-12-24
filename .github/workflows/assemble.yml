@@ -1,0 +1,113 @@
+name: Assemble release files
+
+# Consumes the signed Windows artifacts and the Linux artifacts of the calling run and uploads release-files: what a
+# release publishes, with its checksums and, for a module, its module.json.
+on:
+  workflow_call:
+    inputs:
+      component:
+        description: Component of the binaries (pfw or tunnel)
+        required: true
+        type: string
+      version:
+        description: Version of the binaries (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      source_ref:
+        description: Commit that the binaries were built from
+        required: true
+        type: string
+      test_with_published_pfw:
+        description: Install the module in the latest published pfw
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  assemble:
+    name: Assemble release files
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+
+      - name: Download signed Windows binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pinentry-windows-*-signed
+          merge-multiple: true
+          path: dist
+
+      - name: Download Linux binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pinentry-linux-*
+          merge-multiple: true
+          path: dist
+
+      - name: Verify asset set, write module.json and checksums
+        shell: bash
+        env:
+          COMPONENT: ${{ inputs.component }}
+          VERSION: ${{ inputs.version }}
+        run: bash .github/scripts/assemble-release.sh "$COMPONENT" "$VERSION" dist
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: dist
+          if-no-files-found: error
+          compression-level: 0
+
+  # develop may hold changes of pfw that nobody has yet, so the module must also work with the pfw that people have.
+  published-pfw:
+    name: Latest published pfw (${{ matrix.asset }})
+    needs: assemble
+    if: inputs.test_with_published_pfw
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, asset: windows-x86_64.exe }
+          - { os: windows-11-arm, asset: windows-aarch64.exe }
+          - { os: ubuntu-24.04, asset: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, asset: linux-aarch64 }
+    steps:
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+
+      - name: Install the module in the latest pfw and run it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ matrix.asset }}
+          COMPONENT: ${{ inputs.component }}
+          VERSION: ${{ inputs.version }}
+          PFW_DATA_DIR: ${{ runner.temp }}/pfw-data
+          XDG_DATA_HOME: ${{ runner.temp }}/pfw-data
+          XDG_CONFIG_HOME: ${{ runner.temp }}/pfw-config
+        run: |
+          set -euo pipefail
+          pfw="$RUNNER_TEMP/pfw-$ASSET"
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern "pfw-$ASSET" --output "$pfw"
+          chmod +x "$pfw"
+          "$pfw" --version
+          # Checks the checksum and, on Windows, that the publisher is the one of the published pfw.
+          "$pfw" module install --path "release/pfw-$COMPONENT-$ASSET"
+          module_version="$("$pfw" "$COMPONENT" --version)"
+          [[ "$module_version" == *" $VERSION ("* ]] || {
+            echo "Wrong module version: $module_version" >&2
+            exit 1
+          }
+          "$pfw" module remove "$COMPONENT"

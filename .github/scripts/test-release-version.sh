@@ -52,6 +52,9 @@ expect_failure() {
 expect_failure '' "$candidate"
 expect_failure 'v2.1.0-beta' "$candidate"
 expect_failure $'v2.1.0\nReleaseVersion=99.0.0' "$candidate"
+expect_failure 'other/v2.1.0' "$candidate"
+expect_failure 'tunnel/2.1.0' "$candidate"
+expect_failure 'pfw/v2.1.0' "$candidate"
 expect_failure 'v2.1.0' '0000000000000000000000000000000000000000'
 [[ -z "$(git tag --list)" ]]
 
@@ -64,6 +67,13 @@ if git symbolic-ref -q HEAD; then
 fi
 [[ -z "$(git -C "$root/source" tag --list v2.1.0)" ]]
 expect_failure 'v2.1.0' "$candidate"
+
+[[ "$(cat "$root/github-env")" == $'RELEASE_COMPONENT=pfw\nRELEASE_BINARY=pfw\nRELEASE_VERSION=2.1.0\nReleaseVersion=2.1.0' ]]
+
+# A module has its own tags, even on the commit of another release.
+bash "$prepare" tunnel/v1.0.0 "$candidate" > "$root/module-env"
+[[ "$(cat "$root/module-env")" == $'RELEASE_COMPONENT=tunnel\nRELEASE_BINARY=pfw-tunnel\nRELEASE_VERSION=1.0.0\nReleaseVersion=1.0.0' ]]
+[[ "$(git describe --tags --long --match 'tunnel/v*')" == tunnel/v1.0.0-0-g* ]]
 
 # Consume exactly the environment file that the workflow supplies to later steps.
 set -a

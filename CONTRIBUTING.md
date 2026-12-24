@@ -32,15 +32,16 @@ a stand-in [module](wiki/modules.md) that the tests install to check dispatch, d
 
 Scripts exist only where a task is not enough: `tools/` holds the setup scripts that users download, `tests/scripts/`
 their tests and the checks that need a person at the desktop, and `.github/scripts/` what the workflows run. The release
-workflow renames the two executables to the architecture-suffixed assets listed in the README
-(`pfw-windows-<arch>.exe` and `pfw-linux-<arch>`).
+workflow renames the executables to architecture-suffixed assets: `pfw-windows-<arch>.exe` and `pfw-linux-<arch>`, or
+`pfw-tunnel-windows-<arch>.exe` and `pfw-tunnel-linux-<arch>` for the module.
 
 ## Versions
 
-No version is written in the repository. `build/Versioning.targets` takes it from Git: a build on a `v*` tag gets that
-version, a build after the tag gets the tag plus the commit count and hash (`3.0.0+16.g12ad86d`), and a build without a
-matching tag, or outside a Git checkout, gets `0.0.0-dev`. The release workflow passes the version explicitly as
-`ReleaseVersion` (`MAJOR.MINOR.PATCH`). `mise run test:version` checks this in a disposable clone.
+Never write a version by hand. `build/Versioning.targets` takes it from Git: a build on a `v*` tag gets that version, a
+build after the tag gets the tag plus the commit count and hash (`3.0.0+16.g12ad86d`), and a build without a matching
+tag, or outside a Git checkout, gets `0.0.0-dev`. The tunnel module does the same with its own `tunnel/v*` tags. The
+release workflow passes the version explicitly as `ReleaseVersion` (`MAJOR.MINOR.PATCH`) and sets it in the Nix package.
+`mise run test:version` checks this, and the files of a release, in disposable directories.
 
 ## Build and test on Windows
 
@@ -60,7 +61,8 @@ Depending on what you touched, also run:
 | :---------------------------------------- | :---------------------------------------------------------- |
 | `tools/setup.ps1`, `setup-bridge.ps1`     | `mise run test:installers`                                  |
 | `tools/setup-wsl.sh`                      | `mise run test:installers`, in WSL2                         |
-| `build/Versioning.targets`                | `mise run test:version`, in WSL2 or another Bash            |
+| `Versioning.targets`, `.github/scripts/`  | `mise run test:version`, in WSL2 or another Bash with `jq`  |
+| `flake.nix`, `nix/`                       | `nix flake check`, in WSL2                                  |
 | Prompts, cache, or Windows Hello          | `mise run test:interactive`, with a person at the desktop   |
 | What `gpg-agent` receives from the prompt | `mise run test:gpg`, with a person at the desktop           |
 
@@ -124,12 +126,56 @@ Native Windows Security, Windows Hello, GnuPG, and Hyper-V/vsock need real inter
 WSL2 in addition to the unit tests. If a change touches those paths, say in the pull request what you exercised by
 hand and what you did not.
 
-The release workflow runs the tests and a published-binary smoke check on each native x64 and ARM64 runner before
-creating a release. ARM64 remains unverified until those GitHub jobs run. It then Authenticode-signs the two Windows
-executables through SSL.com eSigner before promoting the tag; the credentials live in the `release-signing` GitHub
-environment, so a fork cannot run the release workflow as is. To exercise the signing step without releasing, run the
-`Rehearse release signing` workflow from `develop` with an unpublished version: it builds and signs the same binaries
-and leaves them as run artifacts, creating no tag or release.
+ARM64 builds remain unverified until the GitHub jobs run. CI builds the Nix packages for x64 only.
+
+## Releasing
+
+`pfw` and each module have their own version, tag, changelog and release:
+
+| Component | Tag         | Changelog                                                   | Merged into       | Also updates                      |
+| :-------- | :---------- | :---------------------------------------------------------- | :---------------- | :-------------------------------- |
+| `pfw`     | `v*`        | `CHANGELOG.md`                                              | `main`, `develop` | `nix/pfw.nix`, the Scoop manifest |
+| `tunnel`  | `tunnel/v*` | `src/modules/PinentryForWindows.Module.Tunnel/CHANGELOG.md` | `develop`         | `nix/pfw-tunnel.nix`              |
+
+Run the `Validate and publish release` workflow from `develop`, choose the component and enter the version as
+`vMAJOR.MINOR.PATCH`. Run one release at a time, and do not push to `develop` until it ends.
+
+`main` always holds what is released of `pfw`, with its setup scripts and Scoop manifest, so a release of a module does
+not touch it. Likewise, only a release of `pfw` becomes the latest one, which is what Scoop, the setup scripts and `ubi`
+download.
+
+Before it creates the tag, the workflow:
+
+1. runs the tests and checks the published binaries on native x64 and ARM64 runners, including the module installed in
+   `pfw`, and builds the Nix packages;
+2. signs the two Windows executables with Authenticode through SSL.com eSigner. The credentials live in the
+   `release-signing` GitHub environment, which only accepts runs from `develop`, so a fork cannot release as is;
+3. writes `SHA256SUMS.txt` and, for a module, the `module.json` with the checksum of each signed binary, which
+   `pfw module install` reads;
+4. for a module, installs these final files in the latest published `pfw`, because `develop` may hold changes that
+   nobody has yet. When a module needs something new from `pfw`, release `pfw` first.
+
+### Rehearse a release
+
+To exercise the build and the signing without releasing, run the `Rehearse release signing` workflow from `develop` with
+an unpublished version. It creates no tag or release, and leaves the final files as the `release-files` artifact of the
+run. Extract it to install a module from there, with its checksum and signature checked:
+
+```powershell
+pfw module install --path pfw-tunnel-windows-x86_64.exe
+```
+
+### Release an urgent fix of a module
+
+To release a fix without the rest of `develop`, start its branch at the last tag of the module:
+
+```bash
+git flow bugfix start tunnel-<name> tunnel/v<version>
+```
+
+Open the pull request against `develop` as usual, and finish it with `--keepremote`. Then run the release workflow from
+`develop` with that branch as `source`, and delete the remote branch afterwards. The workflow refuses a branch that does
+not contain the last tag of the module, or that does not merge into `develop`.
 
 ## Measuring prompt latency
 

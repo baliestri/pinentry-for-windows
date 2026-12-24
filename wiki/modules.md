@@ -16,7 +16,8 @@ install a build of your own, see
 
 A package manager may set `PFW_MODULES_DIR` to a read-only directory with the same layout. `pfw` looks there first,
 lists those modules as external, and refuses to install, update or remove them ([PFW706](errors.md#pfw706)). A
-relative path in `PFW_MODULES_DIR` is ignored. `pfw` never searches `PATH` for modules.
+relative path in `PFW_MODULES_DIR` is ignored. `pfw` never searches `PATH` for modules. The Nix flake of this repository
+does this with [`pfw.withModules`](#modules-from-nix).
 
 A module name has lowercase letters, digits and hyphens. Each module directory holds the executable and a
 `module.json`:
@@ -59,6 +60,18 @@ pfw module remove <name>
 - A new version is prepared next to the old one and moved into place, so the two are never mixed. On Windows, stop the
   broker and the module before updating or removing it: a running module keeps its files in use.
 - `update` without a name updates every managed module.
+
+### Modules from Nix
+
+The flake of this repository has a package for each module. `pfw.withModules` is `pfw` with the ones you choose:
+
+```nix
+inputs.pinentry-for-windows.packages.${system}.pfw.withModules (m: [ m.tunnel ])
+```
+
+Install the result instead of `pfw`, and Nix updates the module together with it. NixOS needs this, because the prebuilt
+binaries that `pfw module install` downloads do not start there. On other distributions, a `pfw` installed with
+`nix profile` can also use `pfw module install tunnel`.
 
 ## Running a module
 

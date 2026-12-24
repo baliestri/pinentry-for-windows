@@ -110,6 +110,8 @@ pfw tunnel enable gpg
 pfw tunnel enable ssh
 ```
 
+Skip the first command if you installed `pfw` [with this module from Nix](modules.md#modules-from-nix).
+
 ### Point `gpg` at the tunnel
 
 Skip this if you only use `ssh`. `gpg` looks for its agent on its own socket, not on the socket of the tunnel. To use

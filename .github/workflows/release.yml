@@ -1,8 +1,20 @@
 name: Validate and publish release
 
+run-name: Release ${{ inputs.component }} ${{ inputs.version }}
+
 on:
   workflow_dispatch:
     inputs:
+      component:
+        description: What to release
+        required: true
+        type: choice
+        options: [pfw, tunnel]
+      source:
+        description: Branch to release (develop, or for a module a fix that starts at its last tag)
+        required: true
+        default: develop
+        type: string
       version:
         description: Stable version (vMAJOR.MINOR.PATCH)
         required: true
@@ -26,43 +38,66 @@ jobs:
       main_base: ${{ steps.preflight.outputs.main_base }}
       develop_base: ${{ steps.preflight.outputs.develop_base }}
       branch: ${{ steps.preflight.outputs.branch }}
+      tag: ${{ steps.component.outputs.tag }}
+      binary: ${{ steps.component.outputs.binary }}
+      changelog: ${{ steps.component.outputs.changelog }}
+      latest: ${{ steps.component.outputs.latest }}
+      updates_main: ${{ steps.component.outputs.updates_main }}
     steps:
-      - name: Checkout develop with release history
+      - name: Checkout the released branch with release history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/heads/develop
+          ref: refs/heads/${{ inputs.source }}
           fetch-depth: 0
 
-      - name: Validate version and snapshot release bases
-        id: preflight
+      - name: Validate version and describe the component
+        id: component
         shell: bash
         env:
+          COMPONENT: ${{ inputs.component }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-            echo 'Expected vMAJOR.MINOR.PATCH.' >&2
+          bash .github/scripts/release-component.sh "$COMPONENT" "$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Snapshot release bases
+        id: preflight
+        shell: bash
+        env:
+          TAG: ${{ steps.component.outputs.tag }}
+          UPDATES_MAIN: ${{ steps.component.outputs.updates_main }}
+          SOURCE: ${{ inputs.source }}
+        run: |
+          set -euo pipefail
+          if [[ "$UPDATES_MAIN" == true && "$SOURCE" != develop ]]; then
+            echo 'pfw is released from develop.' >&2
             exit 1
-          }
+          fi
           git fetch --tags origin \
             +refs/heads/main:refs/remotes/origin/main \
-            +refs/heads/develop:refs/remotes/origin/develop
-          [[ -z "$(git ls-remote origin "refs/tags/$VERSION")" ]] || {
+            +refs/heads/develop:refs/remotes/origin/develop \
+            "+refs/heads/$SOURCE:refs/remotes/origin/$SOURCE"
+          last_tag="$(git for-each-ref --count=1 --sort=-version:refname --format='%(refname:short)' "refs/tags/${TAG%v*}v[0-9]*")"
+          if [[ -n "$last_tag" ]] && ! git merge-base --is-ancestor "$last_tag" HEAD; then
+            echo "The released branch does not contain $last_tag." >&2
+            exit 1
+          fi
+          [[ -z "$(git ls-remote origin "refs/tags/$TAG")" ]] || {
             echo 'Release tag already exists.' >&2
             exit 1
           }
-          [[ -z "$(git ls-remote --heads origin "refs/heads/release/$VERSION")" ]] || {
+          [[ -z "$(git ls-remote --heads origin "refs/heads/release/$TAG")" ]] || {
             echo 'Release candidate branch already exists.' >&2
             exit 1
           }
-          [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/develop)" ]] || {
-            echo 'develop changed during checkout; retry the release.' >&2
+          [[ "$(git rev-parse HEAD)" == "$(git rev-parse "refs/remotes/origin/$SOURCE")" ]] || {
+            echo 'The released branch changed during checkout; retry the release.' >&2
             exit 1
           }
           {
             echo "main_base=$(git rev-parse origin/main)"
             echo "develop_base=$(git rev-parse origin/develop)"
-            echo "branch=release/$VERSION"
+            echo "branch=release/$TAG"
           } >> "$GITHUB_OUTPUT"
 
       - name: Install changelog spelling tool
@@ -77,23 +112,35 @@ jobs:
           chmod +x "$RUNNER_TEMP/typos"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
+      - name: Limit the changelog to the component
+        shell: bash
+        env:
+          CHANGELOG: ${{ steps.component.outputs.changelog }}
+          TAG_PATTERN: ${{ steps.component.outputs.tag_pattern }}
+          PATH_FILTER: ${{ steps.component.outputs.path_filter }}
+        run: |
+          set -euo pipefail
+          printf 'GIT_CLIFF_TAG_PATTERN=%s\n%s\n' "$TAG_PATTERN" "$PATH_FILTER" >> "$GITHUB_ENV"
+          # The first release of a module has no changelog yet, and git-cliff only prepends to an existing file.
+          touch -- "$CHANGELOG"
+
       - name: Generate versioned CHANGELOG
         uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
         with:
           config: cliff.toml
-          args: --tag ${{ inputs.version }} --prepend CHANGELOG.md --unreleased
+          args: --tag ${{ steps.component.outputs.tag }} --prepend ${{ steps.component.outputs.changelog }} --unreleased
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set the version of the Nix package
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION_NUMBER: ${{ steps.component.outputs.version }}
+          NIX_FILE: ${{ steps.component.outputs.nix_file }}
         run: |
           set -euo pipefail
-          version_number="${VERSION#v}"
-          sed -i -E "s/^(  version \? )\"[^\"]*\",$/\1\"$version_number\",/" nix/pfw-relay.nix
-          grep -qxF "  version ? \"$version_number\"," nix/pfw-relay.nix || {
+          sed -i -E "s/^(  version \? )\"[^\"]*\",$/\1\"$VERSION_NUMBER\",/" "$NIX_FILE"
+          grep -qxF "  version ? \"$VERSION_NUMBER\"," "$NIX_FILE" || {
             echo 'The version of the Nix package could not be set.' >&2
             exit 1
           }
@@ -102,23 +149,29 @@ jobs:
         id: candidate
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          TAG: ${{ steps.component.outputs.tag }}
+          VERSION_NUMBER: ${{ steps.component.outputs.version }}
+          CHANGELOG: ${{ steps.component.outputs.changelog }}
+          NIX_FILE: ${{ steps.component.outputs.nix_file }}
           BRANCH: ${{ steps.preflight.outputs.branch }}
         run: |
           set -euo pipefail
-          version_number="${VERSION#v}"
-          awk -v version="$version_number" '
+          awk -v version="$VERSION_NUMBER" '
             index($0, "## [" version "]") == 1 { found = 1; exit }
             END { exit !found }
-          ' CHANGELOG.md
-          if git diff --quiet -- CHANGELOG.md; then
+          ' "$CHANGELOG"
+          git add -- "$CHANGELOG" "$NIX_FILE"
+          if git diff --cached --quiet -- "$CHANGELOG"; then
             echo 'The changelog did not change for this version.' >&2
             exit 1
           fi
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add -- CHANGELOG.md nix/pfw-relay.nix
-          git commit -m "chore(release): prepare for $VERSION"
+          git commit -m "chore(release): prepare for $TAG"
+          git merge-tree --write-tree refs/remotes/origin/develop HEAD > /dev/null || {
+            echo 'The release does not merge into develop; merge the released branch into develop first.' >&2
+            exit 1
+          }
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git push origin "HEAD:refs/heads/$BRANCH"
 
@@ -130,20 +183,34 @@ jobs:
     uses: ./.github/workflows/validate.yml
     with:
       source_ref: ${{ needs.prepare.outputs.candidate_sha }}
-      release_tag: ${{ inputs.version }}
+      release_tag: ${{ needs.prepare.outputs.tag }}
       upload_assets: true
 
   sign:
     name: Sign Windows binaries
-    needs: validate
+    needs: [prepare, validate]
     permissions:
       contents: read
     uses: ./.github/workflows/sign.yml
+    with:
+      binary: ${{ needs.prepare.outputs.binary }}
     secrets: inherit
+
+  assemble:
+    name: Assemble release files
+    needs: [prepare, sign]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/assemble.yml
+    with:
+      component: ${{ inputs.component }}
+      version: ${{ inputs.version }}
+      source_ref: ${{ needs.prepare.outputs.candidate_sha }}
+      test_with_published_pfw: ${{ inputs.component != 'pfw' }}
 
   promote:
     name: Promote tested commit to branches and tag
-    needs: [prepare, validate, sign]
+    needs: [prepare, validate, sign, assemble]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -157,21 +224,22 @@ jobs:
       - name: Check remote refs and push promotion atomically
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           CANDIDATE_SHA: ${{ needs.prepare.outputs.candidate_sha }}
           MAIN_BASE: ${{ needs.prepare.outputs.main_base }}
           DEVELOP_BASE: ${{ needs.prepare.outputs.develop_base }}
           BRANCH: ${{ needs.prepare.outputs.branch }}
+          UPDATES_MAIN: ${{ needs.prepare.outputs.updates_main }}
         run: |
           set -euo pipefail
           git fetch --tags origin \
             +refs/heads/main:refs/remotes/origin/main \
             +refs/heads/develop:refs/remotes/origin/develop \
             "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
-          [[ "$(git rev-parse origin/main)" == "$MAIN_BASE" ]] || {
+          if [[ "$UPDATES_MAIN" == true && "$(git rev-parse origin/main)" != "$MAIN_BASE" ]]; then
             echo 'main advanced while the candidate was tested.' >&2
             exit 1
-          }
+          fi
           [[ "$(git rev-parse origin/develop)" == "$DEVELOP_BASE" ]] || {
             echo 'develop advanced while the candidate was tested.' >&2
             exit 1
@@ -180,21 +248,22 @@ jobs:
             echo 'The candidate branch changed during validation.' >&2
             exit 1
           }
-          if git show-ref --verify --quiet "refs/tags/$VERSION"; then
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
             echo 'The release tag was created during validation.' >&2
             exit 1
           fi
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git switch -C main "$MAIN_BASE"
-          git merge --no-ff --no-edit "$CANDIDATE_SHA"
+          refs=(refs/heads/develop:refs/heads/develop "refs/tags/$TAG")
+          if [[ "$UPDATES_MAIN" == true ]]; then
+            git switch -C main "$MAIN_BASE"
+            git merge --no-ff --no-edit "$CANDIDATE_SHA"
+            refs+=(refs/heads/main:refs/heads/main)
+          fi
           git switch -C develop "$DEVELOP_BASE"
           git merge --no-ff --no-edit "$CANDIDATE_SHA"
-          git tag "$VERSION" "$CANDIDATE_SHA"
-          git push --atomic origin \
-            refs/heads/main:refs/heads/main \
-            refs/heads/develop:refs/heads/develop \
-            "refs/tags/$VERSION"
+          git tag "$TAG" "$CANDIDATE_SHA"
+          git push --atomic origin "${refs[@]}"
 
   publish:
     name: Publish verified release assets
@@ -211,7 +280,7 @@ jobs:
       - name: Checkout promoted release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.version }}
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
 
       - name: Verify published tag matches validated commit
         shell: bash
@@ -224,84 +293,54 @@ jobs:
             exit 1
           }
 
-      - name: Download signed Windows x86_64 binary
+      - name: Download the release files
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pinentry-windows-x86_64-signed
+          name: release-files
           path: dist
 
-      - name: Download signed Windows aarch64 binary
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: pinentry-windows-aarch64-signed
-          path: dist
-
-      - name: Download Linux x86_64 binary
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: pinentry-linux-x86_64
-          path: dist
-
-      - name: Download Linux aarch64 binary
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: pinentry-linux-aarch64
-          path: dist
-
-      - name: Verify asset set, checksums and release notes
+      - name: Verify checksums and write release notes
         id: checksums
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
+          CHANGELOG: ${{ needs.prepare.outputs.changelog }}
         run: |
           set -euo pipefail
-          expected=(pfw-windows-x86_64.exe pfw-windows-aarch64.exe pfw-linux-x86_64 pfw-linux-aarch64)
-          [[ "$(find dist -maxdepth 1 -type f | wc -l)" -eq 4 ]] || {
-            echo 'Expected exactly four release binaries.' >&2
-            exit 1
-          }
-          for asset in "${expected[@]}"; do
-            test -s "dist/$asset" || { echo "Missing or empty asset: $asset" >&2; exit 1; }
-          done
-          (cd dist && LC_ALL=C sha256sum "${expected[@]}" > SHA256SUMS.txt)
+          (cd dist && sha256sum --check --strict SHA256SUMS.txt)
           {
-            echo "win_x86_64_sha=$(awk '$2 == "pfw-windows-x86_64.exe" { print $1 }' dist/SHA256SUMS.txt)"
-            echo "win_aarch64_sha=$(awk '$2 == "pfw-windows-aarch64.exe" { print $1 }' dist/SHA256SUMS.txt)"
+            echo "win_x86_64_sha=$(awk '$2 ~ /-windows-x86_64\.exe$/ { print $1 }' dist/SHA256SUMS.txt)"
+            echo "win_aarch64_sha=$(awk '$2 ~ /-windows-aarch64\.exe$/ { print $1 }' dist/SHA256SUMS.txt)"
           } >> "$GITHUB_OUTPUT"
-          version_number="${VERSION#v}"
-          awk -v version="$version_number" '
+          awk -v version="${VERSION#v}" '
             index($0, "## [" version "]") == 1 { printing = 1 }
             printing && /^## \[/ && index($0, "## [" version "]") != 1 { exit }
             printing { print }
-          ' CHANGELOG.md > release-notes.md
+          ' "$CHANGELOG" > release-notes.md
           test -s release-notes.md || { echo 'No changelog section for this version.' >&2; exit 1; }
 
-      - name: Attest build provenance of the four binaries
+      - name: Attest build provenance of the release files
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: |
-            dist/pfw-windows-x86_64.exe
-            dist/pfw-windows-aarch64.exe
-            dist/pfw-linux-x86_64
-            dist/pfw-linux-aarch64
+          subject-checksums: dist/SHA256SUMS.txt
 
-      - name: Publish tag and five release files
+      - name: Publish tag and release files
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ inputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          LATEST: ${{ needs.prepare.outputs.latest }}
         run: |
           set -euo pipefail
-          files=(dist/pfw-windows-x86_64.exe dist/pfw-windows-aarch64.exe
-                 dist/pfw-linux-x86_64 dist/pfw-linux-aarch64 dist/SHA256SUMS.txt)
-          if gh release view "$VERSION" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-state" 2>/dev/null; then
+          files=(dist/*)
+          if gh release view "$TAG" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-state" 2>/dev/null; then
             if [[ "$(cat "$RUNNER_TEMP/release-state")" == 'true' ]]; then
-              gh release upload "$VERSION" "${files[@]}" --clobber
-              gh release edit "$VERSION" --draft=false --verify-tag \
-                --title "$VERSION" --notes-file release-notes.md
+              gh release upload "$TAG" "${files[@]}" --clobber
+              gh release edit "$TAG" --draft=false --verify-tag --latest="$LATEST" \
+                --title "$TAG" --notes-file release-notes.md
             else
-              actual="$(gh release view "$VERSION" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
-              expected="$(printf '%s\n' pfw-windows-x86_64.exe pfw-windows-aarch64.exe pfw-linux-x86_64 pfw-linux-aarch64 SHA256SUMS.txt | LC_ALL=C sort)"
+              actual="$(gh release view "$TAG" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
+              expected="$(printf '%s\n' "${files[@]##*/}" | LC_ALL=C sort)"
               [[ "$actual" == "$expected" ]] || {
                 echo 'Published release has an unexpected asset set; review it manually.' >&2
                 exit 1
@@ -309,13 +348,14 @@ jobs:
               echo 'The release is already published with the expected asset names.'
             fi
           else
-            gh release create "$VERSION" "${files[@]}" \
-              --verify-tag --title "$VERSION" --notes-file release-notes.md
+            gh release create "$TAG" "${files[@]}" \
+              --verify-tag --latest="$LATEST" --title "$TAG" --notes-file release-notes.md
           fi
 
   update-scoop:
     name: Update in-repo Scoop bucket manifest
     needs: [prepare, promote, publish]
+    if: ${{ inputs.component == 'pfw' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -365,7 +405,7 @@ jobs:
 
   cleanup:
     name: Remove unchanged candidate branch
-    needs: [prepare, validate, sign, promote, publish, update-scoop]
+    needs: [prepare, validate, sign, assemble, promote, publish, update-scoop]
     if: ${{ always() && needs.prepare.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
