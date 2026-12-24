@@ -37,6 +37,7 @@ try {
   var registry = new CommandRegistry(ProductInfo.FromAssembly(typeof(TunnelTargets).Assembly, "pfw tunnel",
     "Forward gpg-agent and SSH keys from WSL2 to Windows"));
   foreach (var command in TargetCommands.Create(TunnelConfigStore.Default)) registry.Add(command);
+  foreach (var command in PlatformHost.CreateCommands()) registry.Add(command);
   return await registry.RunAsync(args, stop.Token).ConfigureAwait(false);
 }
 catch (OperationCanceledException) {

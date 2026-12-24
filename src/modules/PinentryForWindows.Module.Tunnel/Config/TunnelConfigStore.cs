@@ -11,7 +11,7 @@ internal sealed class TunnelConfigStore(string path) {
   public static TunnelConfigStore Default => new(System.IO.Path.Combine(DefaultDirectory, "tunnel.json"));
 
   /// <summary>The same directory pfw uses: <c>PFW_DATA_DIR</c> applies on Windows only.</summary>
-  private static string DefaultDirectory {
+  public static string DefaultDirectory {
     get
     {
       if (!OperatingSystem.IsWindows()) {
