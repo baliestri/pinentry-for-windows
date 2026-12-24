@@ -200,6 +200,7 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           bash .github/scripts/test-release-version.sh
+          bash .github/scripts/test-release-assets.sh
           dotnet test --project tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj -c Release
           dotnet test --project tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj -c Release
           dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Release
