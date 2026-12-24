@@ -17,14 +17,29 @@ while (($#)); do
   case "$1" in
     --broker-certificate)
       broker_certificate="${2:?missing certificate path}"
-      shift 2 ;;
-    --activate) activate=true; shift ;;
-    --renew) renew=true; shift ;;
-    --replace-broker) replace_broker=true; shift ;;
-    --replace) replace=true; shift ;;
-    --uninstall) uninstall=true; shift ;;
-    --revoked-on-windows) revoked_on_windows=true; shift ;;
-    *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
+      shift 2
+      ;;
+    --activate)
+      activate=true; shift
+      ;;
+    --renew)
+      renew=true; shift
+      ;;
+    --replace-broker)
+      replace_broker=true; shift
+      ;;
+    --replace)
+      replace=true; shift
+      ;;
+    --uninstall)
+      uninstall=true; shift
+      ;;
+    --revoked-on-windows)
+      revoked_on_windows=true; shift
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2; exit 2
+      ;;
   esac
 done
 
@@ -46,22 +61,26 @@ fi
 case "$(uname -m)" in
   x86_64) arch='x86_64' ;;
   aarch64) arch='aarch64' ;;
-  *) printf 'Unsupported WSL architecture.\n' >&2; exit 1 ;;
+  *)
+    printf 'Unsupported WSL architecture.\n' >&2; exit 1
+    ;;
 esac
 
-asset="pfw-relay-linux-${arch}"
-installed="${bin_dir}/${asset}"
+asset="pfw-linux-${arch}"
+installed="${bin_dir}/pfw"
+# Releases before 3.0.0 installed the binary under its asset name; it is still recognized as ours.
+legacy_installed="${bin_dir}/pfw-relay-linux-${arch}"
 
 if "$uninstall"; then
-  if command -v gpgconf >/dev/null 2>&1; then
+  if command -v gpgconf > /dev/null 2>&1; then
     homedir="$(gpgconf --list-dirs homedir)"
     config="${homedir}/gpg-agent.conf"
     if [[ -f "$config" ]] && grep -Eq '^[[:space:]]*pinentry-program[[:space:]]' "$config"; then
-      if awk -v path="$installed" '$1 == "pinentry-program" && $2 == path { found = 1 } END { exit !found }' "$config"; then
+      if awk -v path="$installed" -v legacy="$legacy_installed" '$1 == "pinentry-program" && ($2 == path || $2 == legacy) { found = 1 } END { exit !found }' "$config"; then
         backup="${config}.pfw-backup.$(date -u +%Y%m%d%H%M%S)"
         cp -- "$config" "$backup"
         temporary="$(mktemp "${homedir}/.pfw-gpg-agent.XXXXXX")"
-        awk -v path="$installed" '$1 != "pinentry-program" || $2 != path {print}' "$config" > "$temporary"
+        awk -v path="$installed" -v legacy="$legacy_installed" '$1 != "pinentry-program" || ($2 != path && $2 != legacy) {print}' "$config" > "$temporary"
         chmod 600 "$temporary"
         mv -- "$temporary" "$config"
         gpgconf --kill gpg-agent || true
@@ -72,25 +91,28 @@ if "$uninstall"; then
   if "$revoked_on_windows"; then
     if [[ -x "$installed" ]]; then
       "$installed" identity remove "$config_dir"
+    elif [[ -x "$legacy_installed" ]]; then
+      "$legacy_installed" identity remove "$config_dir"
     else
       rm -f -- "${config_dir}/client.pfx" "${config_dir}/client.cer" "${config_dir}/broker.cer"
-      rmdir -- "$config_dir" 2>/dev/null || true
+      rmdir -- "$config_dir" 2> /dev/null || true
     fi
-    printf 'Local relay identity removed after confirmed Windows revocation.\n'
+    printf 'Local pfw identity removed after confirmed Windows removal.\n'
   elif [[ -f "${config_dir}/client.pfx" || -f "${config_dir}/client.cer" ]]; then
-    printf 'Revoke this public client certificate on Windows before removing the Linux identity:\n'
+    printf 'Remove the pairing of this public client certificate on Windows before removing the Linux identity:\n'
     printf '  %s\n' "${config_dir}/client.cer"
-    printf 'On Windows: pfw.exe client revoke <Windows path to client.cer>\n'
+    printf 'On Windows: pfw.exe client remove <Windows path to client.cer>\n'
     printf 'Then rerun: curl -fsSL %s | bash -s -- --uninstall --revoked-on-windows\n' "$setup_url"
   fi
 
   if [[ -f "$installed" ]]; then rm -- "$installed"; fi
-  printf 'Relay binary removed.\n'
+  if [[ -f "$legacy_installed" ]]; then rm -- "$legacy_installed"; fi
+  printf 'pfw binary removed.\n'
   exit 0
 fi
 
 for executable in curl sha256sum gpgconf; do
-  command -v "$executable" >/dev/null 2>&1 || {
+  command -v "$executable" > /dev/null 2>&1 || {
     printf 'Required command not found: %s\n' "$executable" >&2
     exit 1
   }
@@ -115,7 +137,7 @@ if [[ ! -f "${config_dir}/client.pfx" ]]; then
   "$installed" identity init "$config_dir"
 elif "$renew"; then
   "$installed" identity renew "$config_dir"
-  printf 'Relay certificate renewed. Pair it again on Windows with -ReplacePairing before the next use.\n'
+  printf 'pfw certificate renewed. Pair it again on Windows with -ReplacePairing before the next use.\n'
 fi
 
 if [[ -n "$broker_certificate" ]]; then
@@ -126,7 +148,7 @@ if [[ -n "$broker_certificate" ]]; then
   fi
 fi
 
-printf 'Relay installed at: %s\n' "$installed"
+printf 'pfw installed at: %s\n' "$installed"
 printf 'Windows bridge setup: https://exec.baliestri.dev/pfw-setup-bridge.ps1\n'
 printf 'Give it this public certificate: %s\n' "${config_dir}/client.cer"
 if [[ ! -f "${config_dir}/broker.cer" ]]; then
@@ -140,7 +162,7 @@ if ! "$activate"; then
 fi
 
 [[ -f "${config_dir}/broker.cer" ]] || {
-  printf 'Broker identity must be pinned before activating the relay.\n' >&2
+  printf 'Broker identity must be pinned before activating pfw.\n' >&2
   exit 1
 }
 
@@ -148,7 +170,7 @@ homedir="$(gpgconf --list-dirs homedir)"
 install -d -m 700 "$homedir"
 config="${homedir}/gpg-agent.conf"
 if [[ -f "$config" ]] && grep -Eq '^[[:space:]]*pinentry-program[[:space:]]' "$config"; then
-  if awk -v path="$installed" '$1 == "pinentry-program" && $2 != path { different = 1 } END { exit !different }' "$config" && ! "$replace"; then
+  if awk -v path="$installed" -v legacy="$legacy_installed" '$1 == "pinentry-program" && $2 != path && $2 != legacy { different = 1 } END { exit !different }' "$config" && ! "$replace"; then
     printf 'Existing pinentry-program found; use --replace after reviewing gpg-agent.conf.\n' >&2
     exit 1
   fi
@@ -164,4 +186,5 @@ printf 'pinentry-program %s\n' "$installed" >> "$temporary_config"
 chmod 600 "$temporary_config"
 mv -- "$temporary_config" "$config"
 gpgconf --kill gpg-agent
-printf 'WSL gpg-agent now uses the Windows pinentry relay.\n'
+if [[ -f "$legacy_installed" ]]; then rm -- "$legacy_installed"; fi
+printf 'WSL gpg-agent now uses pfw as its pinentry.\n'

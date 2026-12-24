@@ -1,0 +1,105 @@
+# global.json selects the exact .NET SDK, and dotnet-tools.json the ReSharper tools.
+# `run_windows` replaces `run` on Windows. The solution targets Windows, so Linux works on single projects.
+
+[vars]
+# Modified (staged or not) and untracked C# files since HEAD, as a ';' separated list for `dotnet jb --include`.
+# CleanupCode fails when it finds nothing to clean.
+changed_cs = """
+{% set tracked = exec(command='git diff --name-only --diff-filter=d HEAD -- "*.cs"') %}\
+{% set untracked = exec(command='git ls-files --others --exclude-standard -- "*.cs"') %}\
+{{ [tracked | trim, untracked | trim] | join(sep="\n") | trim | split(pat="\n") | join(sep=";") }}"""
+
+[tasks.restore]
+description = "Restore the .NET tools and the NuGet packages of the solution"
+run = ["dotnet tool restore", "dotnet restore PinentryForWindows.slnx"]
+
+[tasks.build]
+description = "Build the solution in Debug (Windows)"
+run = "dotnet build PinentryForWindows.slnx -c Debug"
+
+[tasks."build:release"]
+description = "Build the solution in Release (Windows)"
+run = "dotnet build PinentryForWindows.slnx -c Release"
+
+[tasks.test]
+description = "Run the tests in Debug: the solution on Windows, the net10.0 projects on Linux"
+run = [
+  "dotnet test --project tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj -c Debug",
+  "dotnet test --project tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj -c Debug",
+  "dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Debug",
+  "dotnet test --project tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj -c Debug",
+  "dotnet test --project tests/modules/PinentryForWindows.Module.Tunnel.Tests/PinentryForWindows.Module.Tunnel.Tests.csproj -f net10.0 -c Debug",
+]
+run_windows = "dotnet test --solution PinentryForWindows.slnx -c Debug"
+
+[tasks."test:installers"]
+description = "Check the setup scripts against fake GnuPG programs (the two for Windows, or the one for WSL2)"
+run = ["mkdir -p artifacts", "bash tests/scripts/Test-InstallerWsl.sh"]
+run_windows = [
+  "pwsh -NoProfile -File tests/scripts/Test-InstallerConfig.ps1",
+  "pwsh -NoProfile -NonInteractive -File tests/scripts/Test-BridgeSetup.ps1",
+]
+
+[tasks."test:interactive"]
+description = "Exercise Windows Security and Windows Hello with a person at the desktop (Windows)"
+run = "pwsh -NoProfile -File tests/scripts/Test-PinentryForWindows.ps1 -Interactive -RequireWindowsHelloCache"
+
+[tasks."test:gpg"]
+description = "Exercise a disposable GnuPG key with a person at the desktop (Windows)"
+run = "pwsh -NoProfile -File tests/scripts/Test-PinentryForWindows.ps1 -IncludeGpgKeyTests -IncludeCacheTests -IncludeDecryptTest"
+
+[tasks."test:version"]
+description = "Check release versions and release files in disposable directories (needs Bash and jq)"
+run = ["bash .github/scripts/test-release-version.sh", "bash .github/scripts/test-release-assets.sh"]
+
+[tasks.inspectcode]
+description = "Run JetBrains InspectCode on modified and new C# files (Windows)"
+run = """
+{% if vars.changed_cs %}dotnet jb inspectcode PinentryForWindows.slnx --include="{{ vars.changed_cs }}" --stdout --format=Text --no-build --properties:Configuration=Debug\
+{% else %}echo No modified or new C# files to inspect.{% endif %}"""
+
+[tasks.cleanupcode]
+description = "Run JetBrains CleanupCode (Full Cleanup) on modified and new C# files (Windows)"
+run = """
+{% if vars.changed_cs %}dotnet jb cleanupcode --profile="Built-in: Full Cleanup" --include="{{ vars.changed_cs }}" PinentryForWindows.slnx\
+{% else %}echo No modified or new C# files to clean up.{% endif %}"""
+
+[tasks.publish]
+description = "Publish the Native AOT pfw of this system for x64"
+run = "dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj -c Release -r linux-x64"
+run_windows = "dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj -c Release -r win-x64"
+
+[tasks."publish:arm64"]
+description = "Publish the Native AOT pfw of this system for ARM64"
+run = "dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj -c Release -r linux-arm64"
+run_windows = "dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj -c Release -r win-arm64"
+
+[tasks."publish:tunnel"]
+description = "Publish the Native AOT tunnel module of this system for x64, with its module.json"
+run = "dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj -f net10.0 -c Release -r linux-x64"
+run_windows = "dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj -f net10.0-windows10.0.26100.0 -c Release -r win-x64"
+
+[tasks."publish:tunnel:arm64"]
+description = "Publish the Native AOT tunnel module of this system for ARM64, with its module.json"
+run = "dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj -f net10.0 -c Release -r linux-arm64"
+run_windows = "dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj -f net10.0-windows10.0.26100.0 -c Release -r win-arm64"
+
+[tasks."measure:latency"]
+description = "Measure the prompt latency of a published pfw.exe with a person at the desktop (Windows)"
+run = [
+  "dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj -c Release -r win-x64 -o artifacts/release-check-win-x64",
+  "pwsh -NoProfile -File tests/scripts/Measure-PinentryLatency.ps1 -Samples 21",
+]
+
+[tasks.validate]
+description = "Run inspectcode, cleanupcode, builds, and tests (Windows)"
+run = [
+  { task = "build" },
+  { task = "inspectcode" },
+  { task = "cleanupcode" },
+  { task = "build:release" },
+  { task = "test" },
+]
+
+[tools]
+dotnet = "lts"

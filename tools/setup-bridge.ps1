@@ -1,3 +1,5 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+  Justification = 'Interactive setup: the follow-up instructions are for the user and must stay out of the pipeline output.')]
 param(
   [string]$ExecutablePath,
   [string]$BrokerDirectory = (Join-Path $env:LOCALAPPDATA 'PinentryForWindows\broker'),
@@ -99,7 +101,7 @@ if ($RenewBroker) {
     throw 'Broker certificate renewal failed.'
   }
 
-  Write-Host 'Restart the broker, then pin the new certificate in each WSL relay with --broker-certificate <path> --replace-broker.'
+  Write-Host 'Restart the broker, then pin the new certificate in each WSL distribution with: pfw identity trust-broker <path> --replace'
 }
 
 if ($RelayCertificatePath) {
@@ -109,7 +111,7 @@ if ($RelayCertificatePath) {
 
   $RelayCertificatePath = [System.IO.Path]::GetFullPath($RelayCertificatePath)
   if (-not (Test-Path -LiteralPath $RelayCertificatePath -PathType Leaf)) {
-    throw "Relay public certificate not found: $RelayCertificatePath"
+    throw "WSL client public certificate not found: $RelayCertificatePath"
   }
 
   $pairingCommand = if ($ReplacePairing) {
@@ -120,7 +122,7 @@ if ($RelayCertificatePath) {
   }
   & $ExecutablePath client $pairingCommand $RelayCertificatePath "wsl:$Distribution" --broker-dir $BrokerDirectory
   if ($LASTEXITCODE -ne 0) {
-    throw 'Relay pairing failed.'
+    throw 'WSL client pairing failed.'
   }
 }
 
@@ -132,7 +134,11 @@ if (-not $NoAutostart) {
   $current = (Get-ItemProperty -Path $RunPath -Name $RunName -ErrorAction SilentlyContinue).$RunName
   # Releases before v2.2.0 registered this form, which the current CLI no longer accepts.
   $legacyValue = '"' + $ExecutablePath + '" --broker "' + $BrokerDirectory + '"'
-  if ($current -and $current -ne $value -and $current -ne $legacyValue) {
+  # Releases 2.2.0 through 2.3.x could append agent forwarding flags; the value written now has none.
+  $legacyFlags = '(?: --enable-gpg-agent(?: --gpg-extra-socket "[^"]+")?)?' +
+    '(?: --enable-ssh-agent(?: --ssh-agent-pipe "[^"]+")?)?$'
+  $ownedPattern = '^(?:' + [regex]::Escape($value) + '|' + [regex]::Escape($legacyValue) + ')' + $legacyFlags
+  if ($current -and -not [regex]::IsMatch($current, $ownedPattern, 'IgnoreCase, CultureInvariant')) {
     throw 'An existing broker autostart points elsewhere. Review it before replacement.'
   }
 
@@ -143,5 +149,5 @@ if (-not $NoAutostart) {
 Write-Host 'Run the following command in an elevated Command Prompt to register the Hyper-V service:'
 Write-Host ('reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\' +
   $ServiceId + '" /v ElementName /t REG_SZ /d "PinentryForWindows Broker" /f')
-Write-Host ('Broker public certificate for the WSL relay: ' + (Join-Path $BrokerDirectory 'broker.cer'))
+Write-Host ('Broker public certificate for pfw in WSL: ' + (Join-Path $BrokerDirectory 'broker.cer'))
 Write-Host ('Start the broker for this session with: "' + $ExecutablePath + '" broker start "' + $BrokerDirectory + '"')

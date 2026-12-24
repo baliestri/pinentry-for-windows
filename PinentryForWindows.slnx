@@ -3,27 +3,42 @@
     <File Path=".editorconfig" />
     <File Path=".gitignore" />
     <File Path="CHANGELOG.md" />
+    <File Path="build/Versioning.targets" />
     <File Path="cliff.toml" />
     <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
     <File Path="Directory.Packages.props" />
     <File Path="LICENSE.md" />
+    <File Path="mise.toml" />
     <File Path="README.md" />
     <File Path="THIRD_PARTY_NOTICES.md" />
   </Folder>
+  <Folder Name="/Solution Items/CI/">
+    <File Path=".github/scripts/prepare-release-build.sh" />
+    <File Path=".github/scripts/test-release-version.sh" />
+  </Folder>
   <Folder Name="/Source/">
+    <Project Path="src/PinentryForWindows.Contracts/PinentryForWindows.Contracts.csproj" />
+    <Project Path="src/PinentryForWindows.Cli/PinentryForWindows.Cli.csproj" />
     <Project Path="src/PinentryForWindows.Core/PinentryForWindows.Core.csproj" />
-    <Project Path="src/PinentryForWindows/PinentryForWindows.csproj" />
-    <Project Path="src/PinentryForWindows.Relay/PinentryForWindows.Relay.csproj" />
+    <Project Path="src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj" />
+    <Project Path="src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj" />
+    <Project Path="src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj" />
   </Folder>
   <Folder Name="/Tests/">
-    <File Path="tests/Measure-PinentryLatency.ps1" />
-    <File Path="tests/Test-BridgeSetup.ps1" />
-    <File Path="tests/Test-InstallerConfig.ps1" />
-    <File Path="tests/Test-InstallerWsl.sh" />
-    <File Path="tests/Test-PinentryForWindows.ps1" />
+    <File Path="tests/scripts/Measure-PinentryLatency.ps1" />
+    <File Path="tests/scripts/Test-BridgeSetup.ps1" />
+    <File Path="tests/scripts/Test-InstallerConfig.ps1" />
+    <File Path="tests/scripts/Test-InstallerWsl.sh" />
+    <File Path="tests/scripts/Test-PinentryForWindows.ps1" />
+    <File Path="tests/Shared/FakeModule.targets" />
+    <Project Path="tests/PinentryForWindows.FakeModule/PinentryForWindows.FakeModule.csproj" />
+    <Project Path="tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj" />
+    <Project Path="tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj" />
     <Project Path="tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj" />
-    <Project Path="tests/PinentryForWindows.Relay.Tests/PinentryForWindows.Relay.Tests.csproj" />
-    <Project Path="tests/PinentryForWindows.Tests/PinentryForWindows.Tests.csproj" />
+    <Project Path="tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj" />
+    <Project Path="tests/PinentryForWindows.Windows.Tests/PinentryForWindows.Windows.Tests.csproj" />
+    <Project Path="tests/modules/PinentryForWindows.Module.Tunnel.Tests/PinentryForWindows.Module.Tunnel.Tests.csproj" />
   </Folder>
   <Folder Name="/Tools/">
     <File Path="tools/setup.ps1" />

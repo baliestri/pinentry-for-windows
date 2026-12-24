@@ -5,7 +5,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using AssuanLibrary.Protocol;
 using AssuanLibrary.Server;
-using PinentryForWindows.Core.Contracts;
+using PinentryForWindows.Core.Abstractions;
 using PinentryForWindows.Core.Protocol;
 
 namespace PinentryForWindows.Core.Commands;

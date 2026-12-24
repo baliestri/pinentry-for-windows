@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       release_tag:
-        description: Unpublished release tag to build locally (vMAJOR.MINOR.PATCH)
+        description: Unpublished release tag to build locally (vMAJOR.MINOR.PATCH, or tunnel/vMAJOR.MINOR.PATCH)
         required: false
         default: ''
         type: string
@@ -52,7 +52,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           CANDIDATE_SHA: ${{ inputs.source_ref }}
-        run: bash tools/prepare-release-build.sh "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_ENV"
+        run: bash .github/scripts/prepare-release-build.sh "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_ENV"
 
       - name: Install .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -61,7 +61,7 @@ jobs:
 
       - name: Test release version in an isolated shallow checkout
         shell: bash
-        run: bash tests/Test-ReleaseVersion.sh
+        run: bash .github/scripts/test-release-version.sh
 
       - name: Test pinentry, installer and streamed broker setup
         run: |
@@ -69,16 +69,21 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Path artifacts -Force | Out-Null
           dotnet test --solution PinentryForWindows.slnx -c Release
-          pwsh -NoProfile -File tests/Test-InstallerConfig.ps1
-          pwsh -NoProfile -NonInteractive -File tests/Test-BridgeSetup.ps1
+          pwsh -NoProfile -File tests/scripts/Test-InstallerConfig.ps1
+          pwsh -NoProfile -NonInteractive -File tests/scripts/Test-BridgeSetup.ps1
 
       - name: Publish ${{ matrix.runtime }} Native AOT
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $publish = Join-Path $env:RUNNER_TEMP "publish-$env:RUNTIME"
-          dotnet publish src/PinentryForWindows/PinentryForWindows.csproj `
-            -c Release -r $env:RUNTIME -o $publish
+          # ReleaseVersion, from the environment, belongs to the released component. The other one uses its own tag.
+          $pfwVersion = $env:RELEASE_COMPONENT -eq 'tunnel' ? @('-p:ReleaseVersion=') : @()
+          $tunnelVersion = $env:RELEASE_COMPONENT -eq 'pfw' ? @('-p:ReleaseVersion=') : @()
+          dotnet publish src/PinentryForWindows.Windows/PinentryForWindows.Windows.csproj `
+            -c Release -r $env:RUNTIME -o $publish @pfwVersion
+          dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj `
+            -f net10.0-windows10.0.26100.0 -c Release -r $env:RUNTIME -o "$publish-tunnel" @tunnelVersion
 
       - name: Smoke test published Windows pinentry
         run: |
@@ -87,7 +92,7 @@ jobs:
           $exe = Join-Path $env:RUNNER_TEMP "publish-$env:RUNTIME/pfw.exe"
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Native executable missing.' }
           & $exe --help | Out-Null
-          if ($env:RELEASE_VERSION) {
+          if ($env:RELEASE_COMPONENT -eq 'pfw') {
             $expectedVersion = "$env:RELEASE_VERSION.0"
             $actualVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
             if ($actualVersion -ne $expectedVersion) { throw "Wrong release file version: $actualVersion" }
@@ -114,11 +119,11 @@ jobs:
             if ($flavor -ne 'D pinentry-for-windows' -or $final -notmatch '^OK\b') {
               throw 'Invalid GETINFO response.'
             }
-            if ($env:RELEASE_VERSION) {
+            if ($env:RELEASE_COMPONENT -eq 'pfw') {
               $process.StandardInput.WriteLine('GETINFO version')
               $version = $process.StandardOutput.ReadLineAsync().WaitAsync($timeout).GetAwaiter().GetResult()
               $final = $process.StandardOutput.ReadLineAsync().WaitAsync($timeout).GetAwaiter().GetResult()
-              if ($version -ne "D $expectedVersion" -or $final -notmatch '^OK\b') {
+              if ($version -ne "D $env:RELEASE_VERSION" -or $final -notmatch '^OK\b') {
                 throw "Wrong release protocol version: $version"
               }
             }
@@ -134,12 +139,31 @@ jobs:
             $process.Dispose()
           }
 
+      - name: Smoke test the tunnel module with the published pfw
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:PFW_DATA_DIR = Join-Path $env:RUNNER_TEMP 'smoke-data'
+          $exe = Join-Path $env:RUNNER_TEMP "publish-$env:RUNTIME/pfw.exe"
+          $module = Join-Path $env:RUNNER_TEMP "publish-$env:RUNTIME-tunnel/pfw-tunnel.exe"
+          # Not signed yet, so only the checksum could be verified.
+          & $exe module install --allow-unverified --path $module
+          $moduleVersion = (& $exe tunnel --version | Out-String).Trim()
+          $expected = $env:RELEASE_COMPONENT -eq 'tunnel' ? [regex]::Escape("$env:RELEASE_VERSION (") : '\d+\.\d+\.\d+'
+          if ($moduleVersion -notmatch "^Pinentry for Windows v$expected") { throw "Wrong module version: $moduleVersion" }
+          if ($env:RELEASE_COMPONENT -eq 'tunnel') {
+            $fileVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($module).FileVersion
+            if ($fileVersion -ne "$env:RELEASE_VERSION.0") { throw "Wrong module file version: $fileVersion" }
+          }
+          & $exe module remove tunnel
+
       - name: Stage ${{ matrix.runtime }} release binary
         if: inputs.upload_assets
         run: |
           $ErrorActionPreference = 'Stop'
-          $source = Join-Path $env:RUNNER_TEMP "publish-$env:RUNTIME/pfw.exe"
-          $destination = Join-Path $env:RUNNER_TEMP "artifacts/pfw-windows-$env:ASSET_ARCH.exe"
+          $directory = $env:RELEASE_COMPONENT -eq 'tunnel' ? "publish-$env:RUNTIME-tunnel" : "publish-$env:RUNTIME"
+          $source = Join-Path $env:RUNNER_TEMP "$directory/$env:RELEASE_BINARY.exe"
+          $destination = Join-Path $env:RUNNER_TEMP "artifacts/$env:RELEASE_BINARY-windows-$env:ASSET_ARCH.exe"
           New-Item -ItemType Directory -Path (Split-Path $destination -Parent) -Force | Out-Null
           Copy-Item -LiteralPath $source -Destination $destination
           if ((Get-Item -LiteralPath $destination).Length -le 0) { throw 'Empty Windows release asset.' }
@@ -149,7 +173,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pinentry-windows-${{ matrix.asset_arch }}
-          path: ${{ runner.temp }}/artifacts/pfw-windows-${{ matrix.asset_arch }}.exe
+          path: ${{ runner.temp }}/artifacts
           if-no-files-found: error
           compression-level: 0
 
@@ -183,7 +207,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           CANDIDATE_SHA: ${{ inputs.source_ref }}
-        run: bash tools/prepare-release-build.sh "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_ENV"
+        run: bash .github/scripts/prepare-release-build.sh "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_ENV"
 
       - name: Install .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -195,31 +219,43 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang zlib1g-dev
 
-      - name: Test Core, relay and isolated WSL setup
+      - name: Test Core, Linux and isolated WSL setup
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          bash tests/Test-ReleaseVersion.sh
+          bash .github/scripts/test-release-version.sh
+          bash .github/scripts/test-release-assets.sh
+          dotnet test --project tests/PinentryForWindows.Contracts.Tests/PinentryForWindows.Contracts.Tests.csproj -c Release
+          dotnet test --project tests/PinentryForWindows.Cli.Tests/PinentryForWindows.Cli.Tests.csproj -c Release
           dotnet test --project tests/PinentryForWindows.Core.Tests/PinentryForWindows.Core.Tests.csproj -c Release
-          dotnet test --project tests/PinentryForWindows.Relay.Tests/PinentryForWindows.Relay.Tests.csproj -c Release
-          bash tests/Test-InstallerWsl.sh
+          dotnet test --project tests/PinentryForWindows.Linux.Tests/PinentryForWindows.Linux.Tests.csproj -c Release
+          dotnet test --project tests/modules/PinentryForWindows.Module.Tunnel.Tests/PinentryForWindows.Module.Tunnel.Tests.csproj -f net10.0 -c Release
+          bash tests/scripts/Test-InstallerWsl.sh
 
       - name: Publish ${{ matrix.runtime }} Native AOT
         run: |
           set -euo pipefail
-          dotnet publish src/PinentryForWindows.Relay/PinentryForWindows.Relay.csproj \
-            -c Release -r "$RUNTIME" -o "$RUNNER_TEMP/publish-$RUNTIME"
+          # ReleaseVersion, from the environment, belongs to the released component. The other one uses its own tag.
+          pfw_version=() tunnel_version=()
+          case "${RELEASE_COMPONENT:-}" in
+            pfw) tunnel_version=(-p:ReleaseVersion=) ;;
+            tunnel) pfw_version=(-p:ReleaseVersion=) ;;
+          esac
+          dotnet publish src/PinentryForWindows.Linux/PinentryForWindows.Linux.csproj \
+            -c Release -r "$RUNTIME" -o "$RUNNER_TEMP/publish-$RUNTIME" "${pfw_version[@]}"
+          dotnet publish src/modules/PinentryForWindows.Module.Tunnel/PinentryForWindows.Module.Tunnel.csproj \
+            -f net10.0 -c Release -r "$RUNTIME" -o "$RUNNER_TEMP/publish-$RUNTIME-tunnel" "${tunnel_version[@]}"
 
-      - name: Smoke test published Linux relay identity
+      - name: Smoke test published Linux pfw identity
         run: |
           set -euo pipefail
-          executable="$RUNNER_TEMP/publish-$RUNTIME/pfw-relay"
+          executable="$RUNNER_TEMP/publish-$RUNTIME/pfw"
           test -x "$executable"
           "$executable" --help > /dev/null
-          if [[ -n "${RELEASE_VERSION:-}" ]]; then
+          if [[ "${RELEASE_COMPONENT:-}" == pfw ]]; then
             cli_version="$("$executable" --version)"
-            [[ "$cli_version" =~ ^Pinentry\ for\ Windows\ -\ Relay\ v${RELEASE_VERSION}\ \([0-9a-f]+\ [0-9]{4}-[0-9]{2}-[0-9]{2},\ zlib/libpng\ License\)$ ]] || {
-              echo "Wrong release relay CLI version: $cli_version" >&2
+            [[ "$cli_version" =~ ^Pinentry\ for\ Windows\ v${RELEASE_VERSION}\ \([0-9a-f]+\ [0-9]{4}-[0-9]{2}-[0-9]{2},\ zlib/libpng\ License\)$ ]] || {
+              echo "Wrong release Linux CLI version: $cli_version" >&2
               exit 1
             }
           fi
@@ -232,20 +268,58 @@ jobs:
           test ! -e "$identity/client.cer"
           test ! -e "$identity/client.pfx"
 
+      - name: Smoke test the tunnel module with the published pfw
+        run: |
+          set -euo pipefail
+          home="$(mktemp -d)"
+          trap 'rm -rf -- "$home"' EXIT
+          export HOME="$home" XDG_DATA_HOME="$home/data" XDG_CONFIG_HOME="$home/config"
+          executable="$RUNNER_TEMP/publish-$RUNTIME/pfw"
+          "$executable" module install --path "$RUNNER_TEMP/publish-$RUNTIME-tunnel/pfw-tunnel"
+          module_version="$("$executable" tunnel --version)"
+          expected='[0-9]+\.[0-9]+\.[0-9]+'
+          if [[ "${RELEASE_COMPONENT:-}" == tunnel ]]; then
+            expected="${RELEASE_VERSION//./\\.} "
+          fi
+          [[ "$module_version" =~ ^Pinentry\ for\ Windows\ v$expected ]] || {
+            echo "Wrong module version: $module_version" >&2
+            exit 1
+          }
+          "$executable" module remove tunnel
+
       - name: Stage ${{ matrix.runtime }} release binary
         if: inputs.upload_assets
         run: |
           set -euo pipefail
+          directory="$RUNNER_TEMP/publish-$RUNTIME"
+          if [[ "$RELEASE_COMPONENT" == tunnel ]]; then
+            directory+=-tunnel
+          fi
           mkdir -p "$RUNNER_TEMP/artifacts"
-          install -m 0755 "$RUNNER_TEMP/publish-$RUNTIME/pfw-relay" \
-            "$RUNNER_TEMP/artifacts/pfw-relay-linux-$ASSET_ARCH"
-          test -s "$RUNNER_TEMP/artifacts/pfw-relay-linux-$ASSET_ARCH"
+          install -m 0755 "$directory/$RELEASE_BINARY" "$RUNNER_TEMP/artifacts/$RELEASE_BINARY-linux-$ASSET_ARCH"
+          test -s "$RUNNER_TEMP/artifacts/$RELEASE_BINARY-linux-$ASSET_ARCH"
 
       - name: Upload ${{ matrix.runtime }} release binary
         if: inputs.upload_assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pinentry-relay-${{ matrix.asset_arch }}
-          path: ${{ runner.temp }}/artifacts/pfw-relay-linux-${{ matrix.asset_arch }}
+          name: pinentry-linux-${{ matrix.asset_arch }}
+          path: ${{ runner.temp }}/artifacts
           if-no-files-found: error
           compression-level: 0
+
+  nix:
+    name: Nix packages
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: Build pfw and the tunnel module, and run them together
+        run: nix flake check --print-build-logs

@@ -4,8 +4,8 @@
 using System.Text;
 using AssuanLibrary.Server;
 using AssuanLibrary.Transport;
+using PinentryForWindows.Core.Abstractions;
 using PinentryForWindows.Core.Commands;
-using PinentryForWindows.Core.Contracts;
 
 namespace PinentryForWindows.Core.Protocol;
 
@@ -66,7 +66,8 @@ public static class PinentryProtocol {
           context.State.CancelLabel = WireText.Decode(raw, context.State.TextFallbackEncoding).Replace('_', '&');
           break;
         case "default-notok":
-          context.State.NotOkLabel = WireText.Decode(raw, context.State.TextFallbackEncoding).Replace('_', '&');
+          // The dialogs have no third button; decoding still rejects malformed text.
+          _ = WireText.Decode(raw, context.State.TextFallbackEncoding);
           break;
         case "default-prompt":
           context.State.PromptLabel = WireText.Decode(raw, context.State.TextFallbackEncoding);

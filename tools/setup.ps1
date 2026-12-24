@@ -1,3 +1,5 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'NoRestartAgent',
+  Justification = 'Read by Restart-GpgAgentIfNeeded through script scope; the analyzer does not follow that lookup.')]
 param(
   [switch]$Update,
   [switch]$Uninstall,
@@ -19,6 +21,8 @@ $BrokerRunPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $BrokerRunName = 'PinentryForWindowsBroker'
 
 function Write-Step {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+    Justification = 'Interactive installer progress for the user; it must not mix with the pipeline output of the helpers.')]
   param([Parameter(Mandatory = $true)][string]$Message)
   Write-Host "[pinentry-for-windows] $Message"
 }
@@ -34,7 +38,7 @@ function Enable-Tls12 {
   }
 }
 
-function Get-WindowsRuntimeIdentifierCandidates {
+function Get-WindowsRuntimeIdentifierCandidate {
   Write-Step 'Detecting Windows architecture.'
 
   $architecture = if (-not [string]::IsNullOrWhiteSpace($env:PROCESSOR_ARCHITEW6432)) {
@@ -151,7 +155,7 @@ function Get-ReleaseChecksumAsset {
   return $asset
 }
 
-function Download-Asset {
+function Save-ReleaseAsset {
   param(
     [Parameter(Mandatory = $true)]$Asset,
     [Parameter(Mandatory = $true)][string]$DestinationPath
@@ -288,7 +292,7 @@ function Backup-ConfigFile {
   Copy-Item -LiteralPath $ConfigPath -Destination $backupPath -Force
 }
 
-function Get-PinentryProgramLines {
+function Get-PinentryProgramLine {
   param([AllowEmptyCollection()][string[]]$Lines = @())
   return @($Lines | Where-Object { $_ -match $PinentryProgramPattern })
 }
@@ -357,12 +361,12 @@ function Get-PreviousPinentryProgramLine {
   return $null
 }
 
-function Remove-PinentryProgramAndMetadataLines {
+function Get-LineWithoutPinentryProgram {
   param([AllowEmptyCollection()][string[]]$Lines = @())
 
   return @($Lines | Where-Object {
-      $_ -notmatch $PinentryProgramPattern -and -not $_.StartsWith($PreviousPinentryProgramPrefix)
-    })
+    $_ -notmatch $PinentryProgramPattern -and -not $_.StartsWith($PreviousPinentryProgramPrefix)
+  })
 }
 
 function Test-LineArraysEqual {
@@ -398,7 +402,7 @@ function Resolve-InstallDirectory {
   return [System.IO.Path]::GetFullPath($expandedPath)
 }
 
-function Ensure-InstallDirectory {
+function Initialize-InstallDirectory {
   param([Parameter(Mandatory = $true)][string]$Directory)
 
   if (-not (Test-Path -LiteralPath $Directory)) {
@@ -408,6 +412,8 @@ function Ensure-InstallDirectory {
 }
 
 function Set-PinentryProgramConfig {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Internal installer step; replacing another pinentry-program is confirmed by its own prompt and the file is backed up.')]
   param(
     [Parameter(Mandatory = $true)][string]$ConfigPath,
     [Parameter(Mandatory = $true)][string]$PinentryPath
@@ -427,7 +433,7 @@ function Set-PinentryProgramConfig {
   }
 
   $lines = @(Get-Content -LiteralPath $ConfigPath -ErrorAction SilentlyContinue)
-  $existingLines = @(Get-PinentryProgramLines $lines)
+  $existingLines = @(Get-PinentryProgramLine $lines)
   $newLine = "pinentry-program $( Convert-ToGpgConfigPath $PinentryPath )"
   $updatedLines = @($lines)
 
@@ -440,7 +446,7 @@ function Set-PinentryProgramConfig {
       }
     }
 
-    $updatedLines = @(Remove-PinentryProgramAndMetadataLines $lines)
+    $updatedLines = @(Get-LineWithoutPinentryProgram $lines)
     $previousLine = Get-PreviousPinentryProgramLine $lines
 
     if ($allExistingLinesArePinentryForWindows) {
@@ -482,6 +488,8 @@ function Set-PinentryProgramConfig {
 }
 
 function Remove-PinentryProgramConfig {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Internal uninstall step; the change is confirmed by its own restore/delete prompt and the file is backed up.')]
   param(
     [Parameter(Mandatory = $true)][string]$ConfigPath,
     [Parameter(Mandatory = $true)][string]$InstallDirectory
@@ -494,7 +502,7 @@ function Remove-PinentryProgramConfig {
 
   Write-Step "Checking gpg-agent.conf at $ConfigPath."
   $lines = @(Get-Content -LiteralPath $ConfigPath -ErrorAction SilentlyContinue)
-  $existingLines = @(Get-PinentryProgramLines $lines)
+  $existingLines = @(Get-PinentryProgramLine $lines)
 
   if ($existingLines.Count -eq 0) {
     Write-Step 'No pinentry-program setting found in gpg-agent.conf.'
@@ -521,7 +529,7 @@ function Remove-PinentryProgramConfig {
     throw 'Both installed and unrelated pinentry-program settings were found. Review gpg-agent.conf before uninstalling.'
   }
 
-  $updatedLines = @(Remove-PinentryProgramAndMetadataLines $lines)
+  $updatedLines = @(Get-LineWithoutPinentryProgram $lines)
   $previousLine = Get-PreviousPinentryProgramLine $lines
 
   if (-not [string]::IsNullOrWhiteSpace($previousLine)) {
@@ -556,7 +564,7 @@ function Remove-PinentryProgramConfig {
   return $true
 }
 
-function Get-ConfiguredPinentryForWindowsPaths {
+function Get-ConfiguredPinentryForWindowsPath {
   param([Parameter(Mandatory = $true)][string]$ConfigPath)
 
   if (-not (Test-Path -LiteralPath $ConfigPath)) {
@@ -565,7 +573,7 @@ function Get-ConfiguredPinentryForWindowsPaths {
 
   $paths = @()
   $lines = @(Get-Content -LiteralPath $ConfigPath -ErrorAction SilentlyContinue)
-  foreach ($line in (Get-PinentryProgramLines $lines)) {
+  foreach ($line in (Get-PinentryProgramLine $lines)) {
     $path = Get-PinentryProgramPathFromLine $line
     if (Test-PinentryPathIsPinentryForWindows $path) {
       $paths += $path
@@ -575,7 +583,7 @@ function Get-ConfiguredPinentryForWindowsPaths {
   return @($paths)
 }
 
-function Get-InstalledPinentryPaths {
+function Get-InstalledPinentryPath {
   param(
     [Parameter(Mandatory = $true)][string]$Directory,
     [Parameter(Mandatory = $true)][string]$ConfigPath
@@ -584,7 +592,7 @@ function Get-InstalledPinentryPaths {
   $paths = @()
   $installDirectoryPath = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($Directory))
 
-  foreach ($configuredPath in (Get-ConfiguredPinentryForWindowsPaths -ConfigPath $ConfigPath)) {
+  foreach ($configuredPath in (Get-ConfiguredPinentryForWindowsPath -ConfigPath $ConfigPath)) {
     $configuredDirectory = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($configuredPath))
     if ( [string]::Equals($configuredDirectory, $installDirectoryPath, [System.StringComparison]::OrdinalIgnoreCase)) {
       $paths += $configuredPath
@@ -605,7 +613,9 @@ function Get-InstalledPinentryPaths {
   return @($paths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
 }
 
-function Remove-InstalledExecutables {
+function Remove-InstalledExecutable {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Internal uninstall step; running setup.ps1 -Uninstall is the operation the user requested.')]
   param([AllowEmptyCollection()][string[]]$Paths = @())
 
   $removedAny = $false
@@ -638,11 +648,11 @@ function Get-BrokerAutostartValue {
 
   $property = $entry.PSObject.Properties[$BrokerRunName]
   return $( if ($null -ne $property) {
-      $property.Value
-    }
-    else {
-      $null
-    } )
+    $property.Value
+  }
+  else {
+    $null
+  } )
 }
 
 function Get-OwnedBrokerStartup {
@@ -651,12 +661,13 @@ function Get-OwnedBrokerStartup {
     [AllowEmptyCollection()][string[]]$InstalledPaths = @()
   )
 
-  if ([string]::IsNullOrWhiteSpace($Value)) {
+  if ( [string]::IsNullOrWhiteSpace($Value)) {
     return $null
   }
 
   foreach ($path in $InstalledPaths) {
     # Releases before v2.2.0 registered '--broker "<dir>"'; an upgraded machine may still have that entry.
+    # Releases 2.2.0 through 2.3.x could append agent forwarding flags; entries written now have none.
     $pattern = '^"' + [regex]::Escape($path) + '" (?:broker start|--broker) "(?<directory>[^"]+)"' +
       '(?: --enable-gpg-agent(?: --gpg-extra-socket "[^"]+")?)?' +
       '(?: --enable-ssh-agent(?: --ssh-agent-pipe "[^"]+")?)?$'
@@ -671,9 +682,9 @@ function Get-OwnedBrokerStartup {
     }
 
     return [pscustomobject]@{
-      ExecutablePath  = $path
+      ExecutablePath = $path
       BrokerDirectory = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($directory))
-      Value           = $Value
+      Value = $Value
     }
   }
 
@@ -681,6 +692,8 @@ function Get-OwnedBrokerStartup {
 }
 
 function Remove-OwnedBrokerAutostart {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Internal uninstall step; it only removes the autostart entry owned by this installation, as -Uninstall requests.')]
   param([Parameter(Mandatory = $true)][string]$ExpectedValue)
 
   if ((Get-BrokerAutostartValue) -cne $ExpectedValue) {
@@ -708,20 +721,22 @@ function Test-CacheMaterial {
 
   $cache = Join-Path $Directory 'cache'
   return (Test-Path -LiteralPath (Join-Path $cache 'hello.cred')) -or
-  ((Test-Path -LiteralPath (Join-Path $cache 'entries')) -and
-  @(Get-ChildItem -LiteralPath (Join-Path $cache 'entries') -Filter '*.bin' -File).Count -gt 0)
+    ((Test-Path -LiteralPath (Join-Path $cache 'entries')) -and
+      @(Get-ChildItem -LiteralPath (Join-Path $cache 'entries') -Filter '*.bin' -File).Count -gt 0)
 }
 
 function Test-BrokerMaterial {
   param([Parameter(Mandatory = $true)][string]$Directory)
 
   return (Test-Path -LiteralPath (Join-Path $Directory 'broker.key.dpapi')) -or
-  (Test-Path -LiteralPath (Join-Path $Directory 'broker.cer')) -or
-  ((Test-Path -LiteralPath (Join-Path $Directory 'clients')) -and
-  @(Get-ChildItem -LiteralPath (Join-Path $Directory 'clients') -Filter '*.origin' -File).Count -gt 0)
+    (Test-Path -LiteralPath (Join-Path $Directory 'broker.cer')) -or
+    ((Test-Path -LiteralPath (Join-Path $Directory 'clients')) -and
+      @(Get-ChildItem -LiteralPath (Join-Path $Directory 'clients') -Filter '*.origin' -File).Count -gt 0)
 }
 
 function Restart-GpgAgent {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Internal installer step; the user opts out with -NoRestartAgent.')]
   param([Parameter(Mandatory = $true)][string]$GpgConfPath)
 
   Write-Step 'Restarting gpg-agent so it reads the updated configuration.'
@@ -733,6 +748,8 @@ function Restart-GpgAgent {
 }
 
 function Restart-GpgAgentIfNeeded {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+    Justification = 'Internal installer step; the user opts out with -NoRestartAgent.')]
   param(
     [Parameter(Mandatory = $true)][string]$GpgConfPath,
     [Parameter(Mandatory = $true)][bool]$ConfigChanged
@@ -760,10 +777,10 @@ function Install-LatestRelease {
 
   Enable-Tls12
 
-  $runtimeIdentifiers = Get-WindowsRuntimeIdentifierCandidates
+  $runtimeIdentifiers = Get-WindowsRuntimeIdentifierCandidate
   Write-Step "Compatible release asset types: $( $runtimeIdentifiers -join ', ' )."
 
-  Ensure-InstallDirectory -Directory $InstallDirectory
+  Initialize-InstallDirectory -Directory $InstallDirectory
 
   $release = Get-LatestRelease
   Write-Step "Latest release is $( $release.tag_name )."
@@ -778,8 +795,8 @@ function Install-LatestRelease {
   try {
     $temporaryPath = Join-Path $downloadDirectory $asset.name
     $temporaryChecksumPath = Join-Path $downloadDirectory $checksumAsset.name
-    Download-Asset -Asset $asset -DestinationPath $temporaryPath
-    Download-Asset -Asset $checksumAsset -DestinationPath $temporaryChecksumPath
+    Save-ReleaseAsset -Asset $asset -DestinationPath $temporaryPath
+    Save-ReleaseAsset -Asset $checksumAsset -DestinationPath $temporaryChecksumPath
     Assert-DownloadedAssetChecksum -AssetName $asset.name -AssetPath $temporaryPath -ChecksumPath $temporaryChecksumPath
 
     $installPath = Join-Path $InstallDirectory $asset.name
@@ -812,7 +829,7 @@ function Uninstall-PinentryForWindows {
   )
 
   $agentConfigPath = Join-Path $HomeDirectory 'gpg-agent.conf'
-  $installedPaths = @(Get-InstalledPinentryPaths -Directory $InstallDirectory -ConfigPath $agentConfigPath)
+  $installedPaths = @(Get-InstalledPinentryPath -Directory $InstallDirectory -ConfigPath $agentConfigPath)
   $availableExecutables = @($installedPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
   $autostartValue = Get-BrokerAutostartValue
   $ownedStartup = Get-OwnedBrokerStartup -Value $autostartValue -InstalledPaths $availableExecutables
@@ -846,7 +863,7 @@ function Uninstall-PinentryForWindows {
 
   $configChanged = Remove-PinentryProgramConfig -ConfigPath $agentConfigPath -InstallDirectory $InstallDirectory
   $preferredExecutable = if ($availableExecutables.Count -gt 0) {
-    $architecture = @(Get-WindowsRuntimeIdentifierCandidates)[0]
+    $architecture = @(Get-WindowsRuntimeIdentifierCandidate)[0]
     $availableExecutables | Where-Object {
       (Split-Path -Leaf $_) -eq "pfw-windows-$architecture.exe"
     } | Select-Object -First 1
@@ -873,19 +890,19 @@ function Uninstall-PinentryForWindows {
     Remove-OwnedBrokerAutostart -ExpectedValue $ownedStartup.Value
   }
 
-  Remove-InstalledExecutables -Paths $installedPaths
+  Remove-InstalledExecutable -Paths $installedPaths
   Restart-GpgAgentIfNeeded -GpgConfPath $GpgConfPath -ConfigChanged $configChanged
   Write-Step 'Uninstall complete.'
 }
 
-function Assert-Options {
+function Assert-OptionCombination {
   if ($Update -and $Uninstall) {
     throw 'Use either -Update or -Uninstall, not both.'
   }
 }
 
 try {
-  Assert-Options
+  Assert-OptionCombination
 
   if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     throw 'This installer must be run on Windows.'

@@ -1,5 +1,5 @@
 {
-  description = "WSL2 relay for Pinentry for Windows (pfw-relay)";
+  description = "WSL2 pinentry for Pinentry for Windows (pfw)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -15,39 +15,61 @@
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
       commitSha = self.shortRev or "dirty";
       lastModified = self.lastModifiedDate or "19700101";
-      commitDate = "${builtins.substring 0 4 lastModified}-${builtins.substring 4 2 lastModified}-${builtins.substring 6 2 lastModified}";
+      commitDate = "${builtins.substring 0 4 lastModified}-${builtins.substring 4 2 lastModified}-${
+        builtins.substring 6 2 lastModified
+      }";
+      packagesFor =
+        pkgs:
+        let
+          source = {
+            src = self;
+            inherit commitSha commitDate;
+          };
+          pfw-tunnel = pkgs.callPackage ./nix/pfw-tunnel.nix source;
+          pfw = pkgs.callPackage ./nix/pfw.nix (source // { availableModules.tunnel = pfw-tunnel; });
+        in
+        {
+          inherit pfw pfw-tunnel;
+          pfw-relay = pkgs.lib.warn "the package pfw-relay is now called pfw" pfw;
+        };
     in
     {
       packages = forAllSystems (
         system:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
-          pfw-relay = pkgs.callPackage ./nix/pfw-relay.nix {
-            src = self;
-            inherit commitSha commitDate;
-          };
+          packages = packagesFor nixpkgs.legacyPackages.${system};
         in
-        {
-          inherit pfw-relay;
-          default = pfw-relay;
-        }
+        packages // { default = packages.pfw; }
       );
 
       apps = forAllSystems (system: {
-        pfw-relay = {
+        pfw = {
           type = "app";
-          program = "${self.packages.${system}.pfw-relay}/bin/pfw-relay";
-          meta = self.packages.${system}.pfw-relay.meta;
+          program = "${self.packages.${system}.pfw}/bin/pfw";
+          meta = self.packages.${system}.pfw.meta;
         };
-        default = self.apps.${system}.pfw-relay;
+        default = self.apps.${system}.pfw;
       });
 
-      overlays.default = final: _prev: {
-        pfw-relay = final.callPackage ./nix/pfw-relay.nix {
-          src = self;
-          inherit commitSha commitDate;
-        };
-      };
+      overlays.default = final: _prev: packagesFor final;
+
+      checks = forAllSystems (
+        system:
+        let
+          inherit (self.packages.${system}) pfw pfw-tunnel;
+          withTunnel = pfw.withModules (m: [ m.tunnel ]);
+        in
+        {
+          modules = nixpkgs.legacyPackages.${system}.runCommand "pfw-modules-check" { } ''
+            export HOME="$TMPDIR"
+            ${pfw}/bin/pfw --version | grep -F ' v${pfw.version} '
+            ${withTunnel}/bin/pfw --version | grep -F ' v${pfw.version} '
+            ${withTunnel}/bin/pfw tunnel --version | grep -F ' v${pfw-tunnel.version} '
+            ${withTunnel}/bin/pfw module list | grep -F 'PFW_MODULES_DIR'
+            touch "$out"
+          '';
+        }
+      );
 
       devShells = forAllSystems (
         system:
